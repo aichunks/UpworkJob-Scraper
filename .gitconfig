@@ -1,0 +1,8 @@
+[user]
+	email = parmpalgill4@gmail.com
+	name = ParmpalSinghGill
+[core]
+	autocrlf = input
+[credential]
+	helper = cache --timeout=3600
+
