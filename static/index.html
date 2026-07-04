@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Upwork Job Scraper</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+</head>
+<body>
+  <header class="header">
+    <div class="header-inner">
+      <h1>Upwork Job Scraper</h1>
+      <div class="header-actions">
+        <span id="auth-status" class="badge badge-muted">Checking auth…</span>
+        <button id="btn-auth" class="btn btn-secondary" type="button">Connect Upwork</button>
+        <a href="/api/auth/setup" class="btn btn-secondary" style="text-decoration:none">OAuth setup help</a>
+        <a href="/api/auth/manual" class="btn btn-secondary" style="text-decoration:none">Manual token</a>
+        <button id="btn-scrape" class="btn btn-primary" type="button">Run Scrape</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="safety-banner">
+    <strong>Account-safe mode:</strong> Read-only official Upwork API. No proposals, messages, or browser scraping.
+    Scrapes are rate-limited and capped (max ~40 jobs/keyword, 6h cooldown).
+  </div>
+
+  <main class="container">
+    <section class="panel keywords-panel">
+      <h2>Search Keywords</h2>
+      <p class="hint">Jobs are fetched for each active keyword via the Upwork GraphQL API.</p>
+      <div class="keyword-form">
+        <input id="keyword-input" type="text" placeholder="Add a keyword…" />
+        <button id="btn-add-keyword" class="btn btn-secondary" type="button">Add</button>
+      </div>
+      <ul id="keyword-list" class="keyword-list"></ul>
+    </section>
+
+    <section class="panel jobs-panel">
+      <div class="jobs-toolbar">
+        <input id="search-input" type="search" placeholder="Filter title, description, skills…" />
+        <select id="bid-filter">
+          <option value="">All classifications</option>
+          <option value="bid">To bid</option>
+          <option value="not_bid">Not bid</option>
+          <option value="unclassified">Unclassified</option>
+        </select>
+        <select id="keyword-filter">
+          <option value="">All keywords</option>
+        </select>
+        <select id="sort-by">
+          <option value="published_at">Published date</option>
+          <option value="title">Title</option>
+          <option value="total_applicants">Proposals</option>
+          <option value="total_invites_sent">Invites</option>
+          <option value="total_interviewed">Interviews</option>
+          <option value="budget_amount">Budget</option>
+          <option value="client_feedback_score">Client rating</option>
+          <option value="client_total_spent">Client spent</option>
+          <option value="client_country">Client country</option>
+        </select>
+        <select id="sort-order">
+          <option value="desc">Descending</option>
+          <option value="asc">Ascending</option>
+        </select>
+        <span id="classification-stats" class="classification-stats"></span>
+        <span id="job-count" class="job-count"></span>
+      </div>
+
+      <div id="status-message" class="status-message hidden"></div>
+
+      <div class="table-wrap">
+        <table id="jobs-table">
+          <thead>
+            <tr>
+              <th data-sort="title">Title</th>
+              <th data-sort="published_at">Published</th>
+              <th data-sort="total_applicants">Proposals</th>
+              <th data-sort="total_invites_sent">Invites</th>
+              <th data-sort="total_interviewed">Interviews</th>
+              <th data-sort="budget_amount">Budget</th>
+              <th>Client</th>
+              <th data-sort="client_feedback_score">Rating</th>
+              <th data-sort="client_total_spent">Spent</th>
+              <th>Location barrier</th>
+              <th>Attachments</th>
+              <th>Keywords</th>
+              <th>Classify</th>
+            </tr>
+          </thead>
+          <tbody id="jobs-body">
+            <tr><td colspan="13" class="empty">Loading jobs…</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="pagination">
+        <button id="btn-prev" class="btn btn-secondary" type="button" disabled>Previous</button>
+        <span id="page-info"></span>
+        <button id="btn-next" class="btn btn-secondary" type="button" disabled>Next</button>
+      </div>
+    </section>
+  </main>
+
+  <div id="job-modal" class="modal hidden">
+    <div class="modal-content">
+      <button id="modal-close" class="modal-close" type="button">&times;</button>
+      <h2 id="modal-title"></h2>
+      <div id="modal-meta" class="modal-meta"></div>
+      <div id="modal-description" class="modal-description"></div>
+      <div id="modal-classify" class="modal-classify"></div>
+      <a id="modal-link" class="btn btn-primary" href="#" target="_blank" rel="noopener">Open on Upwork</a>
+    </div>
+  </div>
+
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
