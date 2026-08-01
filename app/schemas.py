@@ -42,6 +42,10 @@ class JobResponse(BaseModel):
     total_invites_sent: int | None
     total_interviewed: int | None
     total_hired: int | None
+    hire_checked_at: datetime | None = None
+    hire_detected_at: datetime | None = None
+    hire_label: str | None = None
+    hire_labeled_at: datetime | None = None
     total_shortlisted: int | None
     total_messaged: int | None
     preferred_locations: str | None
@@ -56,6 +60,7 @@ class JobResponse(BaseModel):
     client_total_reviews: int | None
     client_feedback_score: float | None
     client_verification: str | None
+    client_member_since: datetime | None = None
     attachments: str | None
     enterprise: bool | None
     premium: bool | None
@@ -65,6 +70,11 @@ class JobResponse(BaseModel):
     first_seen_at: datetime | None
     bid_label: str | None = None
     bid_labeled_at: datetime | None = None
+    bid_outcome: str | None = None
+    bid_outcome_at: datetime | None = None
+    ml_label: str | None = None
+    ml_label_at: datetime | None = None
+    ml_bid_probability: float | None = None
     matched_keywords: list[str] = []
 
     model_config = {"from_attributes": True}
@@ -107,13 +117,42 @@ class ExchangeCodeRequest(BaseModel):
 
 
 class JobClassifyRequest(BaseModel):
-    label: Literal["bid", "not_bid"] | None = Field(
-        description="bid = would apply; not_bid = skip; null clears label"
+    label: Literal["bid", "not_bid", "i_bid"] | None = Field(
+        default=None,
+        description=(
+            "Human label: not_bid = cannot bid; bid = can bid; "
+            "i_bid = actually submitted a proposal; null clears the label"
+        ),
+    )
+    verify: bool = Field(
+        default=False,
+        description="If true, confirm the current ML label as the human label (optionally overridden by label)",
+    )
+
+
+class JobOutcomeRequest(BaseModel):
+    outcome: Literal[
+        "no_response", "replied", "interviewed", "offer", "completed"
+    ] | None = Field(
+        default=None,
+        description="What happened after bidding; null clears the outcome",
     )
 
 
 class ClassificationStatsResponse(BaseModel):
     total: int
+    human_bid: int
+    human_not_bid: int
+    human_i_bid: int
+    unclassified: int
+    ml_bid: int
+    ml_not_bid: int
+    # Outcome funnel across jobs marked i_bid
+    outcome_no_response: int
+    outcome_replied: int
+    outcome_interviewed: int
+    outcome_offer: int
+    outcome_completed: int
+    # Backward-compatible aliases
     bid: int
     not_bid: int
-    unclassified: int

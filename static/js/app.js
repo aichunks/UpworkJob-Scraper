@@ -6,12 +6,32 @@ const state = {
   search: "",
   keyword: "",
   bidLabel: "",
+  customExclude: localStorage.getItem("customExclude") !== "false",
+  budgetFilter: localStorage.getItem("budgetFilter") === "true",
+  hourlyMin: localStorage.getItem("hourlyMin") || "",
+  hourlyMax: localStorage.getItem("hourlyMax") || "",
+  fixedMin: localStorage.getItem("fixedMin") || "",
+  fixedMax: localStorage.getItem("fixedMax") || "",
   jobs: [],
   total: 0,
   scrapeStatus: null,
 };
 
 const $ = (sel) => document.querySelector(sel);
+
+function parseOptionalNumber(value) {
+  if (value === "" || value == null) return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
+function saveBudgetFilterState() {
+  localStorage.setItem("budgetFilter", state.budgetFilter ? "true" : "false");
+  localStorage.setItem("hourlyMin", state.hourlyMin);
+  localStorage.setItem("hourlyMax", state.hourlyMax);
+  localStorage.setItem("fixedMin", state.fixedMin);
+  localStorage.setItem("fixedMax", state.fixedMax);
+}
 
 function showStatus(message, type = "info") {
   const el = $("#status-message");
@@ -156,51 +176,307 @@ async function loadClassificationStats() {
     const stats = await api("/api/jobs/classification/stats");
     const el = $("#classification-stats");
     if (el) {
-      el.textContent = `Labeled: ${stats.bid} bid · ${stats.not_bid} skip · ${stats.unclassified} left`;
+      el.textContent =
+        `Me: ★${stats.human_i_bid} bid · ${stats.human_bid} can bid · ${stats.human_not_bid} can't · ` +
+        `${stats.unclassified} unlabeled · ML: ${stats.ml_bid} bid · ${stats.ml_not_bid} skip`;
     }
   } catch {
     /* ignore */
   }
 }
 
-async function classifyJob(jobId, label) {
+const BID_FILTER_LABELS = {
+  unclassified: "unclassified",
+  unclassified_ml_bid: "unclassified · ML bid",
+  unclassified_ml_not_bid: "unclassified · ML no bid",
+  unclassified_no_ml: "unclassified · no ML",
+  human_bid: "can bid",
+  human_not_bid: "can't bid",
+  human_i_bid: "I bid",
+  ml_bid: "ALL ML bid — includes labeled",
+  ml_not_bid: "ALL ML no bid — includes labeled",
+};
+
+// Show which classification filter is active next to the count. The two ml_*
+// filters deliberately include already-labeled jobs, which is easy to mistake
+// for a bug, so the count spells it out.
+function renderJobCount() {
+  const filterNote = BID_FILTER_LABELS[state.bidLabel]
+    ? ` · ${BID_FILTER_LABELS[state.bidLabel]}`
+    : "";
+  $("#job-count").textContent = `${state.total} job(s)${
+    state.customExclude ? " · quality ON" : ""
+  }${filterNote}`;
+}
+
+// Does a job still belong in the list under the active classification filter?
+// Mirrors _apply_label_filter() in app/routers/jobs.py — keep the two in sync.
+function matchesBidFilter(job, filter) {
+  switch (filter) {
+    case "":
+    case undefined:
+    case null:
+      return true;
+    case "unclassified":
+      return job.bid_label == null;
+    case "unclassified_ml_bid":
+      return job.bid_label == null && job.ml_label === "bid";
+    case "unclassified_ml_not_bid":
+      return job.bid_label == null && job.ml_label === "not_bid";
+    case "unclassified_no_ml":
+      return job.bid_label == null && job.ml_label == null;
+    case "human_bid":
+    case "bid":
+      return job.bid_label === "bid";
+    case "human_not_bid":
+    case "not_bid":
+      return job.bid_label === "not_bid";
+    case "human_i_bid":
+      return job.bid_label === "i_bid";
+    case "ml_bid":
+      return job.ml_label === "bid";
+    case "ml_not_bid":
+      return job.ml_label === "not_bid";
+    default:
+      return true;
+  }
+}
+
+// Drop a row that no longer matches the active filter, and keep state.jobs and
+// the total count in step so pagination and modal navigation stay correct.
+function removeJobFromList(jobId) {
+  const idx = state.jobs.findIndex((j) => j.id === jobId);
+  if (idx >= 0) {
+    state.jobs.splice(idx, 1);
+    state.total = Math.max(0, state.total - 1);
+  }
+  const row = $(`#jobs-body tr[data-id="${jobId}"]`);
+  if (row) row.remove();
+
+  renderJobCount();
+
+  if (!state.jobs.length) {
+    $("#jobs-body").innerHTML =
+      '<tr><td colspan="13" class="empty">No jobs match your filters.</td></tr>';
+  }
+  return idx;
+}
+
+async function classifyJob(jobId, action) {
+  const body =
+    action === "clear"
+      ? { label: null }
+      : action === "verify"
+        ? { verify: true }
+        : { label: action };
+
   const updated = await api(`/api/jobs/${jobId}/classify`, {
     method: "PATCH",
-    body: JSON.stringify({ label }),
+    body: JSON.stringify(body),
   });
 
   const idx = state.jobs.findIndex((j) => j.id === jobId);
   if (idx >= 0) state.jobs[idx] = updated;
 
-  const modalJob = $("#job-modal").dataset.jobId;
-  if (modalJob && Number(modalJob) === jobId) {
+  const modal = $("#job-modal");
+  const modalOpen = !modal.classList.contains("hidden");
+  const modalJobId = Number(modal.dataset.jobId);
+  const fromModal = modalOpen && modalJobId === jobId;
+  const advances =
+    fromModal &&
+    (action === "bid" || action === "not_bid" || action === "i_bid" || action === "verify");
+
+  // If the new label pushes this job out of the active filter (e.g. labelling
+  // while viewing "Unclassified"), drop the row instead of leaving a stale one
+  // that contradicts the filter.
+  const stillMatches = matchesBidFilter(updated, state.bidLabel);
+
+  if (!stillMatches) {
+    removeJobFromList(jobId);
+    // The removal shifts the next job into this index, so advance to `idx`
+    // itself rather than idx + 1.
+    if (advances) {
+      openAdjacentJob(idx, 0, { closeIfNone: true });
+    } else if (fromModal) {
+      $("#job-modal").classList.add("hidden");
+      delete $("#job-modal").dataset.jobId;
+    }
+    loadClassificationStats();
+    return updated;
+  }
+
+  // Patch just this row instead of re-rendering the table, so labelling from the
+  // list never moves the page under the cursor.
+  updateJobRow(updated);
+
+  if (advances) {
+    openAdjacentJob(idx, 1, { closeIfNone: true });
+    loadClassificationStats();
+    return updated;
+  }
+
+  if (fromModal) {
     renderModalClassify(updated);
   }
 
-  renderJobs();
-  await loadClassificationStats();
+  loadClassificationStats();
   return updated;
+}
+
+// Re-render a single <tr> in place. Keeps scroll position and avoids the full
+// loadJobs() round-trip that used to jump the list back to the top.
+function updateJobRow(job) {
+  const row = $(`#jobs-body tr[data-id="${job.id}"]`);
+  if (!row) return;
+  row.className =
+    job.bid_label === "bid" ? "row-bid" : job.bid_label === "not_bid" ? "row-not-bid" : "";
+  const titleCell = row.querySelector(".job-title");
+  if (titleCell) {
+    titleCell.innerHTML = `${labelBadgeHtml(job)}${signalBadgesHtml(job)}<span class="job-title-row">${escapeHtml(
+      job.title
+    )}${upworkLinkHtml(job)}</span>`;
+  }
+  const classifyCell = row.querySelector(".classify-cell");
+  if (classifyCell) {
+    classifyCell.innerHTML = classifyButtonsHtml(job, true);
+    bindClassifyButtons(classifyCell);
+  }
+}
+
+// Move the modal to the previous/next job in the current list.
+// step = +1 for next, -1 for previous.
+function openAdjacentJob(fromIndex, step, { closeIfNone = false } = {}) {
+  const modal = $("#job-modal");
+  const target = fromIndex + step;
+
+  if (target >= 0 && target < state.jobs.length) {
+    openModal(state.jobs[target]);
+    scrollRowIntoView(state.jobs[target].id);
+    return true;
+  }
+
+  if (closeIfNone) {
+    modal.classList.add("hidden");
+    delete modal.dataset.jobId;
+  }
+  return false;
+}
+
+function currentModalIndex() {
+  const modal = $("#job-modal");
+  if (modal.classList.contains("hidden")) return -1;
+  return state.jobs.findIndex((j) => j.id === Number(modal.dataset.jobId));
+}
+
+// Keep the underlying row visible so closing the modal lands you in context
+// rather than back at the top of the table.
+function scrollRowIntoView(jobId) {
+  const row = $(`#jobs-body tr[data-id="${jobId}"]`);
+  if (row) row.scrollIntoView({ block: "nearest" });
 }
 
 function classifyButtonsHtml(job, compact = false) {
   const bidActive = job.bid_label === "bid" ? " active" : "";
   const notActive = job.bid_label === "not_bid" ? " active" : "";
+  const iBidActive = job.bid_label === "i_bid" ? " active" : "";
   const clearBtn =
     job.bid_label && !compact
-      ? `<button type="button" class="btn-clear-label" data-action="clear" data-id="${job.id}">Clear</button>`
+      ? `<button type="button" class="btn-clear-label" data-action="clear" data-id="${job.id}">Clear my label</button>`
+      : "";
+  const verifyBtn =
+    !compact && !job.bid_label && job.ml_label
+      ? `<button type="button" class="btn-verify-ml" data-action="verify" data-id="${job.id}">Verify ML</button>`
       : "";
 
   return `<div class="classify-btns">
-    <button type="button" class="btn-bid${bidActive}" data-action="bid" data-id="${job.id}">Bid</button>
-    <button type="button" class="btn-not-bid${notActive}" data-action="not_bid" data-id="${job.id}">No bid</button>
+    <button type="button" class="btn-not-bid${notActive}" data-action="not_bid" data-id="${job.id}">Can't bid</button>
+    <button type="button" class="btn-bid${bidActive}" data-action="bid" data-id="${job.id}">Can bid</button>
+    <button type="button" class="btn-i-bid${iBidActive}" data-action="i_bid" data-id="${job.id}">I bid ✓</button>
+    ${verifyBtn}
     ${clearBtn}
   </div>`;
 }
 
-function labelBadgeHtml(job) {
-  if (job.bid_label === "bid") return '<span class="label-badge bid">To bid</span>';
-  if (job.bid_label === "not_bid") return '<span class="label-badge not-bid">No bid</span>';
+const OUTCOME_LABELS = {
+  no_response: "No response",
+  replied: "Replied",
+  interviewed: "Interviewed",
+  offer: "Offer",
+  completed: "Completed",
+};
+
+function humanLabelBadgeHtml(job) {
+  if (job.bid_label === "i_bid") {
+    const outcome = job.bid_outcome
+      ? `<span class="label-badge outcome outcome-${job.bid_outcome}">${
+          OUTCOME_LABELS[job.bid_outcome] || job.bid_outcome
+        }</span>`
+      : "";
+    return `<span class="label-badge i-bid human">★ I bid</span>${outcome}`;
+  }
+  if (job.bid_label === "bid") {
+    return '<span class="label-badge bid human">✓ Can bid</span>';
+  }
+  if (job.bid_label === "not_bid") {
+    return '<span class="label-badge not-bid human">✓ Can\'t bid</span>';
+  }
   return "";
+}
+
+function mlLabelBadgeHtml(job) {
+  if (!job.ml_label) return "";
+  const prob =
+    job.ml_bid_probability != null ? ` ${Math.round(job.ml_bid_probability * 100)}%` : "";
+  if (job.ml_label === "bid") {
+    return `<span class="label-badge ml ml-bid">ML: bid${prob}</span>`;
+  }
+  if (job.ml_label === "not_bid") {
+    return `<span class="label-badge ml ml-not-bid">ML: no bid${prob}</span>`;
+  }
+  return "";
+}
+
+function labelBadgeHtml(job) {
+  const human = humanLabelBadgeHtml(job);
+  const ml = mlLabelBadgeHtml(job);
+  if (!human && !ml) return "";
+  return `<div class="label-row">${human}${ml}</div>`;
+}
+
+function upworkLinkHtml(job) {
+  if (!job.job_url) return "";
+  return `<a href="${escapeHtml(job.job_url)}" class="btn-upwork-link" target="_blank" rel="noopener noreferrer">Upwork</a>`;
+}
+
+function locationBlocksIndia(job) {
+  const pref = (job.preferred_locations || "").trim();
+  if (!pref) return false;
+  return !pref.toLowerCase().includes("india");
+}
+
+function locationBarrierHtml(job) {
+  const hasLocationPreference = Boolean(job.preferred_locations);
+  if (!(job.location_mandatory || (job.preferred_locations && job.preferred_locations.length))) {
+    return "—";
+  }
+  const blocks = locationBlocksIndia(job);
+  return `<span class="location-yes ${job.location_mandatory ? "required" : "preferred"}${
+    blocks ? " location-blocks-india" : ""
+  }">${job.location_mandatory ? "Required" : "Preferred"}${
+    blocks ? " (no India)" : ""
+  }</span>${
+    job.preferred_locations
+      ? `<br><small class="location-detail">${escapeHtml(job.preferred_locations)}</small>`
+      : ""
+  }`;
+}
+
+function updateQualityFilterUi() {
+  const label = $("#custom-exclude-label");
+  const badge = $("#custom-exclude-state");
+  const on = Boolean(state.customExclude);
+  if (label) label.classList.toggle("is-on", on);
+  if (badge) badge.textContent = on ? "ON" : "OFF";
 }
 
 function getUnansweredInvites(job) {
@@ -237,15 +513,22 @@ function modalMetaChipHtml(content, variant = "") {
   return `<span class="${cls}">${escapeHtml(content)}</span>`;
 }
 
+function parseSkills(raw) {
+  if (!raw) return [];
+  return String(raw)
+    .split(",")
+    .map((skill) => skill.trim())
+    .filter(Boolean);
+}
+
 function bindClassifyButtons(root) {
   root.querySelectorAll("[data-action]").forEach((btn) => {
     btn.addEventListener("click", async (e) => {
       e.stopPropagation();
       const id = Number(btn.dataset.id);
       const action = btn.dataset.action;
-      const label = action === "clear" ? null : action;
       try {
-        await classifyJob(id, label);
+        await classifyJob(id, action);
       } catch (err) {
         showStatus(err.message, "error");
       }
@@ -263,6 +546,18 @@ async function loadJobs() {
   if (state.search) params.set("search", state.search);
   if (state.keyword) params.set("keyword", state.keyword);
   if (state.bidLabel) params.set("bid_label", state.bidLabel);
+  if (state.customExclude) params.set("custom_exclude", "true");
+  if (state.budgetFilter) {
+    params.set("budget_filter", "true");
+    const hourlyMin = parseOptionalNumber(state.hourlyMin);
+    const hourlyMax = parseOptionalNumber(state.hourlyMax);
+    const fixedMin = parseOptionalNumber(state.fixedMin);
+    const fixedMax = parseOptionalNumber(state.fixedMax);
+    if (hourlyMin != null) params.set("hourly_min", String(hourlyMin));
+    if (hourlyMax != null) params.set("hourly_max", String(hourlyMax));
+    if (fixedMin != null) params.set("fixed_min", String(fixedMin));
+    if (fixedMax != null) params.set("fixed_max", String(fixedMax));
+  }
 
   const tbody = $("#jobs-body");
   tbody.innerHTML = '<tr><td colspan="13" class="empty">Loading…</td></tr>';
@@ -281,7 +576,7 @@ async function loadJobs() {
 
 function renderJobs() {
   const tbody = $("#jobs-body");
-  $("#job-count").textContent = `${state.total} job(s)`;
+  renderJobCount();
 
   if (!state.jobs.length) {
     tbody.innerHTML = '<tr><td colspan="13" class="empty">No jobs match your filters.</td></tr>';
@@ -294,24 +589,14 @@ function renderJobs() {
       const unansweredInvites = getUnansweredInvites(job);
       const hasInviteOnlyInterviews = (job.total_interviewed || 0) > 0 && unansweredInvites > 0;
       const hasLocationPreference = Boolean(job.preferred_locations);
-      const locBarrier =
-        job.location_mandatory || (job.preferred_locations && job.preferred_locations.length)
-          ? `<span class="location-yes ${job.location_mandatory ? "required" : "preferred"}">${
-              job.location_mandatory ? "Required" : "Preferred"
-            }</span>${
-              job.preferred_locations
-                ? `<br><small class="location-detail">${escapeHtml(job.preferred_locations)}</small>`
-                : ""
-            }`
-          : "—";
+      const locBarrier = locationBarrierHtml(job);
 
       const clientParts = [job.client_country, job.client_city].filter(Boolean).join(", ");
-      const hasClientHires = (job.client_total_hires || 0) > 0;
       const rowClass =
         job.bid_label === "bid" ? "row-bid" : job.bid_label === "not_bid" ? "row-not-bid" : "";
 
       return `<tr data-id="${job.id}" class="${rowClass}">
-        <td class="job-title">${labelBadgeHtml(job)}${signalBadgesHtml(job)}${escapeHtml(job.title)}</td>
+        <td class="job-title">${labelBadgeHtml(job)}${signalBadgesHtml(job)}<span class="job-title-row">${escapeHtml(job.title)}${upworkLinkHtml(job)}</span></td>
         <td>${formatDate(job.published_at)}</td>
         <td>${job.total_applicants ?? "—"}</td>
         <td class="${unansweredInvites > 0 ? "metric-alert" : ""}">${job.total_invites_sent ?? "—"}</td>
@@ -321,9 +606,7 @@ function renderJobs() {
           hasInviteOnlyInterviews ? `<br><small>(only invite interviewing)</small>` : ""
         }${unansweredInvites > 0 ? `<br><small>Unanswered: ${unansweredInvites}</small>` : ""}</td>
         <td>${budgetHighlightHtml(job)}</td>
-        <td class="${hasClientHires ? "client-cell-highlight" : ""}">${escapeHtml(clientParts || "—")}<br><small>${
-          job.client_verification || ""
-        }</small>${hasClientHires ? `<br><small class="client-hire-detail">Client hires: ${job.client_total_hires}</small>` : ""}</td>
+        <td>${escapeHtml(clientParts || "—")}<br><small>${job.client_verification || ""}</small></td>
         <td>${job.client_feedback_score != null ? job.client_feedback_score.toFixed(2) : "—"}</td>
         <td>${formatMoney(job.client_total_spent, job.client_spent_currency)}</td>
         <td class="${hasLocationPreference || job.location_mandatory ? "location-cell-highlight" : ""}">${locBarrier}</td>
@@ -340,7 +623,7 @@ function renderJobs() {
 
   tbody.querySelectorAll("tr[data-id]").forEach((row) => {
     row.addEventListener("click", (e) => {
-      if (e.target.closest("[data-action]")) return;
+      if (e.target.closest("[data-action], .btn-upwork-link")) return;
       const job = state.jobs.find((j) => j.id === Number(row.dataset.id));
       if (job) openModal(job);
     });
@@ -365,8 +648,32 @@ function updateSortHeaders() {
 
 function renderModalClassify(job) {
   const el = $("#modal-classify");
-  el.innerHTML = `<h3>Classifier label</h3>${classifyButtonsHtml(job, false)}`;
+  const mlHint = job.ml_label
+    ? `<p class="hint">ML suggests: <strong>${job.ml_label === "bid" ? "bid" : "no bid"}</strong>${
+        job.ml_bid_probability != null ? ` (${Math.round(job.ml_bid_probability * 100)}% bid confidence)` : ""
+      }</p>`
+    : `<p class="hint">No ML label yet. Run scrape after training a model.</p>`;
+  const current = job.bid_label
+    ? `<p class="hint">Your label: <strong>${job.bid_label === "bid" ? "bid" : "no bid"}</strong></p>`
+    : `<p class="hint">You have not labeled this job yet.</p>`;
+  el.innerHTML = `<h3>My label (used for training)</h3>${current}${mlHint}${classifyButtonsHtml(
+    job,
+    false
+  )}`;
   bindClassifyButtons(el);
+}
+
+function updateModalNav(job) {
+  const idx = state.jobs.findIndex((j) => j.id === job.id);
+  const posEl = $("#modal-position");
+  const prevBtn = $("#modal-prev");
+  const nextBtn = $("#modal-next");
+  if (!posEl || !prevBtn || !nextBtn) return;
+
+  const offset = (state.page - 1) * state.pageSize;
+  posEl.textContent = idx >= 0 ? `${offset + idx + 1} / ${state.total}` : "";
+  prevBtn.disabled = idx <= 0;
+  nextBtn.disabled = idx < 0 || idx >= state.jobs.length - 1;
 }
 
 function openModal(job) {
@@ -376,9 +683,11 @@ function openModal(job) {
   const attachments = parseAttachments(job.attachments);
   const unansweredInvites = getUnansweredInvites(job);
   const hourly = formatHourlyRate(job);
+  const skills = parseSkills(job.skills);
   $("#modal-meta").innerHTML = [
     modalMetaChipHtml(`Published: ${formatDate(job.published_at)}`),
     modalMetaChipHtml(`Proposals: ${job.total_applicants ?? "—"}`),
+    skills.length ? modalMetaChipHtml(`Skills: ${skills.length}`) : null,
     modalMetaChipHtml(`Invites: ${job.total_invites_sent ?? "—"}`, unansweredInvites > 0 ? "alert" : ""),
     modalMetaChipHtml(
       `Interviews: ${job.total_interviewed ?? "—"}${
@@ -395,7 +704,7 @@ function openModal(job) {
           "fixed"
         )
       : null,
-    modalMetaChipHtml(`Client hires: ${job.client_total_hires ?? "—"}`, (job.client_total_hires || 0) > 0 ? "client-hired" : ""),
+    modalMetaChipHtml(`Client hires: ${job.client_total_hires ?? "—"}`),
     modalMetaChipHtml(`Client spent: ${formatMoney(job.client_total_spent, job.client_spent_currency)}`),
     job.preferred_locations ? modalMetaChipHtml(`Location: ${job.preferred_locations}`, "location") : null,
     attachments.length ? modalMetaChipHtml(`Files: ${attachments.map((a) => a.fileName).join(", ")}`) : null,
@@ -403,8 +712,23 @@ function openModal(job) {
     .filter(Boolean)
     .join("");
 
+  const skillsEl = $("#modal-skills");
+  if (skills.length) {
+    skillsEl.classList.remove("hidden");
+    skillsEl.innerHTML = `
+      <h3>Required Skills</h3>
+      <div class="modal-skills-list">
+        ${skills.map((skill) => `<span class="tag">${escapeHtml(skill)}</span>`).join("")}
+      </div>
+    `;
+  } else {
+    skillsEl.classList.add("hidden");
+    skillsEl.innerHTML = "";
+  }
+
   $("#modal-description").textContent = job.description || "No description.";
   renderModalClassify(job);
+  updateModalNav(job);
   const link = $("#modal-link");
   link.href = job.job_url || "#";
   link.style.display = job.job_url ? "inline-block" : "none";
@@ -447,6 +771,7 @@ async function runScrape() {
       "• Does NOT submit proposals or send messages\n" +
       "• Does NOT scrape the Upwork website in a browser\n" +
       `• Fetches up to ~${maxPerKw} jobs per keyword with delays between requests\n` +
+      "• ML classifies each scraped job (bid / no bid) as it is saved\n" +
       `• Next scrape blocked for ${cooldown} hours after this run\n\n` +
       "Continue?"
   );
@@ -454,14 +779,25 @@ async function runScrape() {
 
   const btn = $("#btn-scrape");
   btn.disabled = true;
-  btn.textContent = "Scraping…";
-  showStatus("Running safe read-only scrape…", "info");
+  btn.textContent = "Scraping + ML…";
+  showStatus("Running scrape and ML classification…", "info");
 
   try {
     const result = await api("/api/jobs/scrape", { method: "POST" });
+    const mlNote = result.ml_model_loaded === false
+      ? " — ML model not loaded"
+      : result.jobs_ml_classified != null
+        ? `, ${result.jobs_ml_classified} ML classified`
+        : "";
+    const sample = (result.ml_predictions_sample || [])
+      .slice(0, 3)
+      .map((p) => `${p.ml_label} (${Math.round((p.ml_bid_probability || 0) * 100)}%)`)
+      .join(", ");
     showStatus(
-      `Done — ${result.jobs_found} processed (${result.jobs_new} new, ${result.jobs_updated} updated)`,
-      "info"
+      `Done — ${result.jobs_found} processed (${result.jobs_new} new, ${result.jobs_updated} updated${mlNote})${
+        sample ? ` · e.g. ${sample}` : ""
+      }${result.ml_classify_error ? ` — ML: ${result.ml_classify_error}` : ""}`,
+      result.ml_classify_error ? "error" : "info"
     );
     state.page = 1;
     await loadJobs();
@@ -520,6 +856,57 @@ function bindEvents() {
     loadJobs();
   });
 
+  const customExcludeEl = $("#custom-exclude");
+  customExcludeEl.checked = state.customExclude;
+  updateQualityFilterUi();
+  customExcludeEl.addEventListener("change", (e) => {
+    state.customExclude = e.target.checked;
+    localStorage.setItem("customExclude", state.customExclude ? "true" : "false");
+    updateQualityFilterUi();
+    state.page = 1;
+    loadJobs();
+  });
+
+  const budgetFilterEl = $("#budget-filter");
+  const hourlyMinEl = $("#hourly-min");
+  const hourlyMaxEl = $("#hourly-max");
+  const fixedMinEl = $("#fixed-min");
+  const fixedMaxEl = $("#fixed-max");
+
+  budgetFilterEl.checked = state.budgetFilter;
+  hourlyMinEl.value = state.hourlyMin;
+  hourlyMaxEl.value = state.hourlyMax;
+  fixedMinEl.value = state.fixedMin;
+  fixedMaxEl.value = state.fixedMax;
+
+  let budgetTimer;
+  function scheduleBudgetReload() {
+    clearTimeout(budgetTimer);
+    budgetTimer = setTimeout(() => {
+      saveBudgetFilterState();
+      state.page = 1;
+      loadJobs();
+    }, 300);
+  }
+
+  budgetFilterEl.addEventListener("change", (e) => {
+    state.budgetFilter = e.target.checked;
+    saveBudgetFilterState();
+    state.page = 1;
+    loadJobs();
+  });
+
+  [hourlyMinEl, hourlyMaxEl, fixedMinEl, fixedMaxEl].forEach((el) => {
+    el.addEventListener("input", (e) => {
+      state.hourlyMin = hourlyMinEl.value.trim();
+      state.hourlyMax = hourlyMaxEl.value.trim();
+      state.fixedMin = fixedMinEl.value.trim();
+      state.fixedMax = fixedMaxEl.value.trim();
+      if (state.budgetFilter) scheduleBudgetReload();
+      else saveBudgetFilterState();
+    });
+  });
+
   $("#sort-by").addEventListener("change", (e) => {
     state.sortBy = e.target.value;
     state.page = 1;
@@ -560,17 +947,70 @@ function bindEvents() {
     loadJobs();
   });
 
+  $("#modal-prev").addEventListener("click", () => {
+    const idx = currentModalIndex();
+    if (idx >= 0) openAdjacentJob(idx, -1);
+  });
+  $("#modal-next").addEventListener("click", () => {
+    const idx = currentModalIndex();
+    if (idx >= 0) openAdjacentJob(idx, 1);
+  });
+
+  // Arrow keys step through jobs while the modal is open; Escape closes it.
+  document.addEventListener("keydown", (e) => {
+    if ($("#job-modal").classList.contains("hidden")) return;
+    if (e.target.matches("input, textarea, select")) return;
+
+    if (e.key === "Escape") {
+      $("#job-modal").classList.add("hidden");
+      return;
+    }
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+
+    const idx = currentModalIndex();
+    if (idx < 0) return;
+    e.preventDefault();
+    openAdjacentJob(idx, e.key === "ArrowDown" ? 1 : -1);
+  });
+
   $("#modal-close").addEventListener("click", () => $("#job-modal").classList.add("hidden"));
   $("#job-modal").addEventListener("click", (e) => {
     if (e.target.id === "job-modal") $("#job-modal").classList.add("hidden");
   });
 }
 
+// Browsers restore <select>/<input> values across a reload, so a control can show
+// a filter that state.* never learned about — the list would then load unfiltered
+// while the UI claims a filter is active. Adopt whatever the controls actually show.
+function syncStateFromControls() {
+  const bidFilter = $("#bid-filter");
+  if (bidFilter) state.bidLabel = bidFilter.value || "";
+
+  const search = $("#search-input");
+  if (search) state.search = search.value || "";
+
+  const keyword = $("#keyword-filter");
+  if (keyword) state.keyword = keyword.value || "";
+
+  const sortBy = $("#sort-by");
+  if (sortBy && sortBy.value) state.sortBy = sortBy.value;
+
+  const sortOrder = $("#sort-order");
+  if (sortOrder && sortOrder.value) state.sortOrder = sortOrder.value;
+}
+
 async function init() {
   bindEvents();
+  syncStateFromControls();
   await checkAuth();
   await loadScrapeStatus();
   await loadKeywords();
+  // loadKeywords() rebuilds #keyword-filter, dropping any restored selection,
+  // so put it back before the list is fetched.
+  if (state.keyword) {
+    const keywordSelect = $("#keyword-filter");
+    if (keywordSelect) keywordSelect.value = state.keyword;
+  }
   await loadClassificationStats();
   await loadJobs();
 

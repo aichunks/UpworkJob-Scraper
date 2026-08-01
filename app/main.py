@@ -46,6 +46,15 @@ def index():
     return {"message": "Upwork Job Scraper API", "docs": "/docs"}
 
 
+@app.get("/bids")
+def bids_page():
+    """Bid tracker: search jobs and record what happened after each proposal."""
+    page = STATIC_DIR / "bids.html"
+    if page.exists():
+        return FileResponse(page)
+    return {"message": "bids.html not found"}
+
+
 @app.get("/api/health")
 def health():
     return {"status": "ok"}

@@ -16,6 +16,11 @@ class ScrapeCooldownError(Exception):
         )
 
 
+# A run left in "running" for longer than this is treated as dead (crash, kill,
+# power loss) so a stranded row cannot block scraping forever.
+STALE_RUNNING_HOURS = 2.0
+
+
 def get_last_completed_scrape(db: Session) -> ScrapeRun | None:
     return (
         db.query(ScrapeRun)
@@ -25,10 +30,43 @@ def get_last_completed_scrape(db: Session) -> ScrapeRun | None:
     )
 
 
+def get_active_scrape(db: Session) -> ScrapeRun | None:
+    """Most recent in-flight run, ignoring ones stale enough to be dead.
+
+    A run only becomes "completed" at the very end, so without this an
+    overlapping scrape sees no recent completed run and starts anyway.
+    """
+    cutoff = datetime.utcnow() - timedelta(hours=STALE_RUNNING_HOURS)
+    return (
+        db.query(ScrapeRun)
+        .filter(ScrapeRun.status == "running", ScrapeRun.started_at >= cutoff)
+        .order_by(ScrapeRun.started_at.desc())
+        .first()
+    )
+
+
 def check_scrape_cooldown(db: Session, settings: Settings | None = None) -> dict:
     settings = settings or get_settings()
     if not settings.safe_mode:
         return {"allowed": True, "next_allowed_at": None, "hours_remaining": 0}
+
+    now = datetime.utcnow()
+
+    # An in-flight scrape blocks a second one outright, regardless of cooldown.
+    active = get_active_scrape(db)
+    if active:
+        next_allowed = active.started_at + timedelta(
+            hours=settings.min_hours_between_scrapes
+        )
+        return {
+            "allowed": False,
+            "next_allowed_at": next_allowed.isoformat(timespec="minutes"),
+            "hours_remaining": round(
+                max(0.0, (next_allowed - now).total_seconds() / 3600), 2
+            ),
+            "scrape_in_progress": True,
+            "last_scrape_at": active.started_at.isoformat(timespec="minutes"),
+        }
 
     last = get_last_completed_scrape(db)
     if not last or not last.finished_at:
@@ -36,7 +74,6 @@ def check_scrape_cooldown(db: Session, settings: Settings | None = None) -> dict
 
     cooldown = timedelta(hours=settings.min_hours_between_scrapes)
     next_allowed = last.finished_at + cooldown
-    now = datetime.utcnow()
 
     if now < next_allowed:
         remaining = (next_allowed - now).total_seconds() / 3600

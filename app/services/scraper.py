@@ -10,6 +10,7 @@ from app.services.keywords import get_active_keywords
 from app.services.safety import enforce_scrape_cooldown
 from app.upwork.auth import UpworkAuth
 from app.upwork.client import UpworkAPIError, UpworkClient, UpworkRateLimitError
+from ml.inference import ScrapeInferenceRunner
 
 
 def _parse_datetime(value: str | None) -> datetime | None:
@@ -100,6 +101,7 @@ def _parse_node(node: dict) -> dict:
         "client_total_reviews": client.get("totalReviews"),
         "client_feedback_score": client.get("totalFeedback"),
         "client_verification": client.get("verificationStatus"),
+        "client_member_since": _parse_datetime(client.get("memberSinceDateTime")),
         "client_company_org_uid": None,
         "attachments": attachments,
         "enterprise": node.get("enterprise"),
@@ -163,6 +165,22 @@ class JobScraper:
         total_found = 0
         total_new = 0
         total_updated = 0
+        total_ml_classified = 0
+        ml_classify_error: str | None = None
+        ml_predictions: list[dict] = []
+
+        inference = ScrapeInferenceRunner()
+        if not inference.ready:
+            ml_classify_error = inference.error
+
+        def classify_scraped_jobs(job_ids: list[int]) -> None:
+            nonlocal total_ml_classified, ml_classify_error, ml_predictions
+            result = inference.infer_job_ids(self.db, job_ids)
+            total_ml_classified += result.classified
+            if result.error:
+                ml_classify_error = result.error
+            if result.predictions:
+                ml_predictions.extend(result.predictions)
 
         try:
             for index, keyword in enumerate(keywords):
@@ -174,6 +192,7 @@ class JobScraper:
                     if page_num > 0:
                         self._pause(self.settings.request_delay_seconds)
 
+                    page_ml_ids: list[int] = []
                     data = self.client.search_jobs(keyword.word, after=after)
                     search = data.get("marketplaceJobPostingsSearch") or {}
                     edges = search.get("edges") or []
@@ -185,14 +204,17 @@ class JobScraper:
                         parsed = _parse_node(node)
                         if not parsed["upwork_id"]:
                             continue
-                        _, is_new, was_updated = _upsert_job(self.db, parsed, keyword)
+                        job, is_new, was_updated = _upsert_job(self.db, parsed, keyword)
                         total_found += 1
                         if is_new:
                             total_new += 1
                         elif was_updated:
                             total_updated += 1
+                        if job.bid_label is None:
+                            page_ml_ids.append(job.id)
 
                     self.db.commit()
+                    classify_scraped_jobs(page_ml_ids)
 
                     page_info = search.get("pageInfo") or {}
                     if not page_info.get("hasNextPage"):
@@ -204,15 +226,23 @@ class JobScraper:
             run.jobs_found = total_found
             run.jobs_new = total_new
             run.jobs_updated = total_updated
+            run.finished_at = datetime.utcnow()
+            self.db.commit()
+
+            setattr(run, "jobs_ml_classified", total_ml_classified)
+            setattr(run, "ml_classify_error", ml_classify_error)
+            setattr(run, "ml_model_loaded", inference.ready)
+            setattr(run, "ml_predictions_sample", ml_predictions[:10])
         except UpworkRateLimitError as exc:
             run.status = "failed"
             run.error_message = str(exc)
             run.finished_at = datetime.utcnow()
             self.db.commit()
             raise
-        except (UpworkAPIError, Exception) as exc:
+        except Exception as exc:
             run.status = "failed"
             run.error_message = str(exc)
+            run.finished_at = datetime.utcnow()
             self.db.commit()
             raise
 

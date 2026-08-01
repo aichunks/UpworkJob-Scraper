@@ -34,6 +34,13 @@ class Settings(BaseSettings):
     min_hours_between_scrapes: float = 6.0
     stop_on_rate_limit: bool = True
 
+    # Hire-status labeling (separate from scrapes; keep API usage tiny)
+    hire_check_delay_seconds: float = 3.0
+    hire_check_cooldown_hours: float = 48.0
+    hire_check_default_limit: int = 40
+    hire_check_min_job_age_days: float = 3.0
+    hire_not_hired_after_days: float = 21.0
+
 
 @lru_cache
 def get_settings() -> Settings:

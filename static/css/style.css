@@ -167,8 +167,8 @@ body {
 }
 
 .keyword-form input,
-.jobs-toolbar input,
-.jobs-toolbar select {
+.jobs-filters input,
+.jobs-filters select {
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -213,17 +213,113 @@ body {
   padding: 0 0.25rem;
 }
 
-.jobs-toolbar {
+.jobs-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+}
+
+.jobs-filters-row {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
-  margin-bottom: 1rem;
 }
 
-.jobs-toolbar input[type="search"] {
-  flex: 1;
-  min-width: 180px;
+.jobs-filters-row input[type="search"] {
+  width: 100%;
+  min-width: 0;
+}
+
+.jobs-filters-dropdowns select {
+  flex: 1 1 10rem;
+  min-width: 9rem;
+}
+
+.jobs-filters-budget {
+  gap: 1rem;
+}
+
+.filter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.filter-toggle input {
+  accent-color: var(--accent);
+}
+
+.filter-toggle-quality {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.35rem 0.6rem;
+  background: var(--bg);
+}
+
+.filter-toggle-quality.is-on {
+  border-color: rgba(20, 168, 0, 0.45);
+  background: rgba(20, 168, 0, 0.08);
+  color: var(--text);
+}
+
+.filter-state-badge {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  padding: 0.1rem 0.35rem;
+  border-radius: 4px;
+  background: rgba(231, 76, 60, 0.2);
+  color: #e74c3c;
+}
+
+.filter-toggle-quality.is-on .filter-state-badge {
+  background: rgba(20, 168, 0, 0.25);
+  color: var(--accent);
+}
+
+.location-blocks-india {
+  color: #f5c46b;
+}
+
+.budget-range-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.budget-range-label {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  min-width: 5.5rem;
+}
+
+.budget-range-inputs {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.budget-range-inputs input {
+  width: 5.5rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  padding: 0.4rem 0.5rem;
+  font-size: 0.85rem;
+}
+
+.budget-range-sep {
+  font-size: 0.8rem;
+  color: var(--text-muted);
 }
 
 .job-count {
@@ -236,6 +332,21 @@ body {
   color: var(--text-muted);
   font-size: 0.8rem;
   white-space: nowrap;
+}
+
+.custom-filter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.custom-filter-toggle input {
+  accent-color: var(--accent);
 }
 
 .classify-cell {
@@ -314,6 +425,45 @@ tr.row-not-bid {
 .label-badge.not-bid {
   background: rgba(231, 76, 60, 0.2);
   color: #e74c3c;
+}
+
+.label-badge.ml {
+  border: 1px dashed rgba(255, 255, 255, 0.25);
+}
+
+.label-badge.ml-bid {
+  background: rgba(52, 152, 219, 0.18);
+  color: #7ec8ff;
+}
+
+.label-badge.ml-not-bid {
+  background: rgba(155, 89, 182, 0.18);
+  color: #d7a8ff;
+}
+
+.label-badge.human {
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.btn-verify-ml {
+  background: rgba(52, 152, 219, 0.15);
+  color: #7ec8ff;
+  border: 1px solid rgba(52, 152, 219, 0.35);
+  border-radius: 4px;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.btn-verify-ml:hover {
+  background: rgba(52, 152, 219, 0.28);
+}
+
+.label-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-bottom: 0.25rem;
 }
 
 .signal-badge {
@@ -457,6 +607,33 @@ td.empty {
   max-width: 260px;
 }
 
+.job-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.btn-upwork-link {
+  flex-shrink: 0;
+  display: inline-block;
+  padding: 0.1rem 0.4rem;
+  font-size: 0.65rem;
+  font-weight: 600;
+  line-height: 1.3;
+  text-decoration: none;
+  border-radius: 4px;
+  background: rgba(20, 168, 0, 0.2);
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  white-space: nowrap;
+}
+
+.btn-upwork-link:hover {
+  background: var(--accent);
+  color: #fff;
+}
+
 .tag {
   display: inline-block;
   background: var(--surface2);
@@ -494,15 +671,6 @@ td.empty {
 
 .location-cell-highlight {
   background: rgba(243, 156, 18, 0.08);
-}
-
-.client-cell-highlight {
-  background: rgba(20, 168, 0, 0.08);
-}
-
-.client-hire-detail {
-  color: #7ee787;
-  font-weight: 600;
 }
 
 .attachments-yes {
@@ -575,6 +743,43 @@ td.empty {
   cursor: pointer;
 }
 
+.modal-nav {
+  position: absolute;
+  top: 0.7rem;
+  right: 2.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.modal-nav-btn {
+  background: var(--bg-input, rgba(255, 255, 255, 0.06));
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.15));
+  border-radius: 4px;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 0.7rem;
+  line-height: 1;
+  padding: 0.3rem 0.5rem;
+}
+
+.modal-nav-btn:hover:not(:disabled) {
+  color: var(--text, #fff);
+  border-color: var(--accent, #14a800);
+}
+
+.modal-nav-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.modal-position {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  min-width: 4.5rem;
+  text-align: center;
+}
+
 .modal-meta {
   display: flex;
   flex-wrap: wrap;
@@ -595,12 +800,6 @@ td.empty {
 }
 
 .modal-meta-chip.hired {
-  background: rgba(20, 168, 0, 0.18);
-  color: #7ee787;
-  border-color: rgba(126, 231, 135, 0.35);
-}
-
-.modal-meta-chip.client-hired {
   background: rgba(20, 168, 0, 0.18);
   color: #7ee787;
   border-color: rgba(126, 231, 135, 0.35);
@@ -639,7 +838,153 @@ td.empty {
   overflow-y: auto;
 }
 
+.modal-skills {
+  margin: 0 0 1rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: rgba(52, 152, 219, 0.08);
+}
+
+.modal-skills.hidden {
+  display: none;
+}
+
+.modal-skills h3 {
+  font-size: 0.9rem;
+  margin-bottom: 0.5rem;
+  color: #8fd3ff;
+}
+
+.modal-skills-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
 .modal-content .btn {
   display: inline-block;
   text-decoration: none;
 }
+
+/* --- Bid tracker: "I bid" label + outcome funnel --- */
+
+.label-badge.i-bid {
+  background: rgba(241, 196, 15, 0.22);
+  color: #f5d76e;
+  border: 1px solid rgba(241, 196, 15, 0.45);
+  font-weight: 600;
+}
+
+.btn-i-bid {
+  background: rgba(241, 196, 15, 0.15);
+  color: #f5d76e;
+  border: 1px solid rgba(241, 196, 15, 0.4);
+}
+
+.btn-i-bid.active {
+  background: rgba(241, 196, 15, 0.85);
+  color: #1a1a1a;
+  font-weight: 600;
+}
+
+.label-badge.outcome {
+  border: 1px dashed rgba(255, 255, 255, 0.25);
+}
+
+.label-badge.outcome-no_response { background: rgba(127, 140, 141, 0.2); color: #b2bec3; }
+.label-badge.outcome-replied     { background: rgba(52, 152, 219, 0.2);  color: #7ec8ff; }
+.label-badge.outcome-interviewed { background: rgba(155, 89, 182, 0.2);  color: #d7a8ff; }
+.label-badge.outcome-offer       { background: rgba(230, 126, 34, 0.22); color: #ffb26b; }
+.label-badge.outcome-completed   { background: rgba(20, 168, 0, 0.25);   color: var(--accent); }
+
+.container-single {
+  display: block;
+  max-width: 1100px;
+}
+
+.funnel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.funnel-stage {
+  flex: 1 1 120px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  padding: 0.75rem;
+  text-align: center;
+}
+
+.funnel-value {
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.funnel-label {
+  font-size: 0.75rem;
+  opacity: 0.7;
+  margin-top: 0.25rem;
+}
+
+.bid-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.bid-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
+}
+
+.bid-card-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.bid-card-title {
+  font-weight: 600;
+}
+
+.bid-card-meta {
+  font-size: 0.8rem;
+  opacity: 0.65;
+  margin: 0.35rem 0 0.6rem;
+}
+
+.bid-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.btn-outcome {
+  font-size: 0.75rem;
+  padding: 0.25rem 0.6rem;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.05);
+  color: inherit;
+  cursor: pointer;
+}
+
+.btn-outcome:hover { background: rgba(255, 255, 255, 0.12); }
+
+.btn-outcome.active {
+  font-weight: 600;
+  border-color: transparent;
+}
+
+.btn-outcome.outcome-no_response.active { background: rgba(127, 140, 141, 0.8); color: #fff; }
+.btn-outcome.outcome-replied.active     { background: rgba(52, 152, 219, 0.85); color: #fff; }
+.btn-outcome.outcome-interviewed.active { background: rgba(155, 89, 182, 0.85); color: #fff; }
+.btn-outcome.outcome-offer.active       { background: rgba(230, 126, 34, 0.9);  color: #1a1a1a; }
+.btn-outcome.outcome-completed.active   { background: rgba(20, 168, 0, 0.85);   color: #fff; }

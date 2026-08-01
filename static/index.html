@@ -4,13 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Upwork Job Scraper</title>
-  <link rel="stylesheet" href="/static/css/style.css" />
+  <link rel="stylesheet" href="/static/css/style.css?v=20260717-2" />
 </head>
 <body>
   <header class="header">
     <div class="header-inner">
       <h1>Upwork Job Scraper</h1>
       <div class="header-actions">
+        <a href="/bids" class="btn btn-secondary" style="text-decoration:none">★ Bid Tracker</a>
         <span id="auth-status" class="badge badge-muted">Checking auth…</span>
         <button id="btn-auth" class="btn btn-secondary" type="button">Connect Upwork</button>
         <a href="/api/auth/setup" class="btn btn-secondary" style="text-decoration:none">OAuth setup help</a>
@@ -37,34 +38,82 @@
     </section>
 
     <section class="panel jobs-panel">
-      <div class="jobs-toolbar">
-        <input id="search-input" type="search" placeholder="Filter title, description, skills…" />
-        <select id="bid-filter">
-          <option value="">All classifications</option>
-          <option value="bid">To bid</option>
-          <option value="not_bid">Not bid</option>
-          <option value="unclassified">Unclassified</option>
-        </select>
-        <select id="keyword-filter">
-          <option value="">All keywords</option>
-        </select>
-        <select id="sort-by">
-          <option value="published_at">Published date</option>
-          <option value="title">Title</option>
-          <option value="total_applicants">Proposals</option>
-          <option value="total_invites_sent">Invites</option>
-          <option value="total_interviewed">Interviews</option>
-          <option value="budget_amount">Budget</option>
-          <option value="client_feedback_score">Client rating</option>
-          <option value="client_total_spent">Client spent</option>
-          <option value="client_country">Client country</option>
-        </select>
-        <select id="sort-order">
-          <option value="desc">Descending</option>
-          <option value="asc">Ascending</option>
-        </select>
-        <span id="classification-stats" class="classification-stats"></span>
-        <span id="job-count" class="job-count"></span>
+      <div class="jobs-filters">
+        <div class="jobs-filters-row">
+          <input id="search-input" type="search" placeholder="Filter title, description, skills…" />
+        </div>
+
+        <div class="jobs-filters-row jobs-filters-dropdowns">
+          <select id="bid-filter">
+            <option value="">All classifications</option>
+            <optgroup label="Not yet labeled by me">
+              <option value="unclassified">Unclassified — any ML</option>
+              <option value="unclassified_ml_bid">Unclassified — ML says bid</option>
+              <option value="unclassified_ml_not_bid">Unclassified — ML says no bid</option>
+              <option value="unclassified_no_ml">Unclassified — no ML label</option>
+            </optgroup>
+            <optgroup label="Already labeled by me">
+              <option value="human_i_bid">★ I bid on it</option>
+              <option value="human_bid">Can bid</option>
+              <option value="human_not_bid">Can't bid</option>
+            </optgroup>
+            <optgroup label="ML review (includes jobs I already labeled)">
+              <option value="ml_bid">All ML bid — labeled or not</option>
+              <option value="ml_not_bid">All ML no bid — labeled or not</option>
+            </optgroup>
+          </select>
+          <select id="keyword-filter">
+            <option value="">All keywords</option>
+          </select>
+          <select id="sort-by">
+            <option value="published_at">Published date</option>
+            <option value="title">Title</option>
+            <option value="total_applicants">Proposals</option>
+            <option value="total_invites_sent">Invites</option>
+            <option value="total_interviewed">Interviews</option>
+            <option value="budget_amount">Budget</option>
+            <option value="client_feedback_score">Client rating</option>
+            <option value="client_total_spent">Client spent</option>
+            <option value="client_country">Client country</option>
+          </select>
+          <select id="sort-order">
+            <option value="desc">Descending</option>
+            <option value="asc">Ascending</option>
+          </select>
+        </div>
+
+        <div class="jobs-filters-row">
+          <label id="custom-exclude-label" class="filter-toggle filter-toggle-quality" title="Exclude: invite-only jobs, low IN/PK fixed budgets, location prefs without India (API + description), stale 0% hire clients">
+            <input id="custom-exclude" type="checkbox" />
+            <span>Quality filters</span>
+            <span id="custom-exclude-state" class="filter-state-badge">OFF</span>
+          </label>
+          <span id="classification-stats" class="classification-stats"></span>
+          <span id="job-count" class="job-count"></span>
+        </div>
+
+        <div class="jobs-filters-row jobs-filters-budget">
+          <label class="filter-toggle">
+            <input id="budget-filter" type="checkbox" />
+            Budget filter
+          </label>
+          <div class="budget-range-group">
+            <span class="budget-range-label">Hourly ($/hr)</span>
+            <div class="budget-range-inputs">
+              <input id="hourly-min" type="number" min="0" step="1" placeholder="Min" />
+              <span class="budget-range-sep">to</span>
+              <input id="hourly-max" type="number" min="0" step="1" placeholder="Max" />
+            </div>
+          </div>
+          <div class="budget-range-group">
+            <span class="budget-range-label">Fixed ($)</span>
+            <div class="budget-range-inputs">
+              <input id="fixed-min" type="number" min="0" step="1" placeholder="Min" />
+              <span class="budget-range-sep">to</span>
+              <input id="fixed-max" type="number" min="0" step="1" placeholder="Max" />
+            </div>
+          </div>
+        </div>
       </div>
 
       <div id="status-message" class="status-message hidden"></div>
@@ -105,14 +154,20 @@
   <div id="job-modal" class="modal hidden">
     <div class="modal-content">
       <button id="modal-close" class="modal-close" type="button">&times;</button>
+      <div class="modal-nav">
+        <button id="modal-prev" class="modal-nav-btn" type="button" title="Previous job (↑)">&#9650;</button>
+        <span id="modal-position" class="modal-position"></span>
+        <button id="modal-next" class="modal-nav-btn" type="button" title="Next job (↓)">&#9660;</button>
+      </div>
       <h2 id="modal-title"></h2>
       <div id="modal-meta" class="modal-meta"></div>
+      <div id="modal-skills" class="modal-skills hidden"></div>
       <div id="modal-description" class="modal-description"></div>
       <div id="modal-classify" class="modal-classify"></div>
       <a id="modal-link" class="btn btn-primary" href="#" target="_blank" rel="noopener">Open on Upwork</a>
     </div>
   </div>
 
-  <script src="/static/js/app.js"></script>
+  <script src="/static/js/app.js?v=20260729-1"></script>
 </body>
 </html>

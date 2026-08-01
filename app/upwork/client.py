@@ -1,7 +1,7 @@
 import httpx
 
 from app.config import Settings, get_settings
-from app.upwork.queries import JOB_SEARCH_QUERY
+from app.upwork.queries import JOB_HIRE_STATUS_QUERY, JOB_SEARCH_QUERY
 
 
 class UpworkAPIError(Exception):
@@ -87,11 +87,13 @@ class UpworkClient:
         except ValueError as exc:
             raise UpworkAPIError(f"Upwork returned non-JSON response: {body[:300]}") from exc
 
-        if "errors" in data and data["errors"]:
-            messages = [e.get("message", str(e)) for e in data["errors"]]
+        payload_data = data.get("data")
+        errors = data.get("errors") or []
+        if errors and not payload_data:
+            messages = [e.get("message", str(e)) for e in errors]
             raise UpworkAPIError("; ".join(messages))
 
-        return data.get("data", {})
+        return payload_data or {}
 
     def search_jobs(self, keyword: str, after: str = "0", page_size: int | None = None) -> dict:
         page_size = page_size or self.settings.jobs_per_page
@@ -102,3 +104,18 @@ class UpworkClient:
             }
         }
         return self.graphql(JOB_SEARCH_QUERY, variables)
+
+    def get_job_hire_count(self, job_id: str) -> int | None:
+        """Fetch only totalHired for a job. Returns None if job is missing/unavailable."""
+        data = self.graphql(JOB_HIRE_STATUS_QUERY, {"id": job_id})
+        posting = data.get("marketplaceJobPosting")
+        if not posting:
+            return None
+        activity = ((posting.get("activityStat") or {}).get("jobActivity") or {})
+        hired = activity.get("totalHired")
+        if hired is None:
+            return None
+        try:
+            return int(hired)
+        except (TypeError, ValueError):
+            return None

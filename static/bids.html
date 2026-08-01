@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bid Tracker — Upwork Job Scraper</title>
+  <link rel="stylesheet" href="/static/css/style.css?v=20260801-1" />
+</head>
+<body>
+  <header class="header">
+    <div class="header-inner">
+      <h1>Bid Tracker</h1>
+      <div class="header-actions">
+        <a href="/" class="btn btn-secondary" style="text-decoration:none">← Back to jobs</a>
+      </div>
+    </div>
+  </header>
+
+  <div class="safety-banner">
+    <strong>Track your proposals:</strong> search any job by text, mark it as
+    <em>I bid</em>, then record what happened — replied, interviewed, offer, completed.
+  </div>
+
+  <main class="container container-single">
+    <section class="panel">
+      <h2>Funnel</h2>
+      <div id="funnel" class="funnel"></div>
+    </section>
+
+    <section class="panel">
+      <div class="jobs-filters">
+        <div class="jobs-filters-row">
+          <input id="bid-search" type="search"
+                 placeholder="Search any job by title, description, skills…" />
+        </div>
+        <div class="jobs-filters-row jobs-filters-dropdowns">
+          <select id="scope-filter">
+            <option value="i_bid">Jobs I bid on</option>
+            <option value="">Search all jobs (to mark a new bid)</option>
+          </select>
+          <select id="outcome-filter">
+            <option value="">All outcomes</option>
+            <option value="no_response">No response</option>
+            <option value="replied">Replied</option>
+            <option value="interviewed">Interviewed</option>
+            <option value="offer">Offer</option>
+            <option value="completed">Completed</option>
+          </select>
+          <span id="bid-count" class="job-count"></span>
+        </div>
+      </div>
+
+      <div id="bid-list" class="bid-list"></div>
+      <div class="pagination">
+        <button id="bid-prev" class="btn btn-secondary" type="button">Previous</button>
+        <span id="bid-page-info"></span>
+        <button id="bid-next" class="btn btn-secondary" type="button">Next</button>
+      </div>
+    </section>
+  </main>
+
+  <div id="status-message" class="status-message hidden"></div>
+  <script src="/static/js/bids.js?v=20260801-1"></script>
+</body>
+</html>

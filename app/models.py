@@ -48,6 +48,11 @@ class Job(Base):
     total_invites_sent: Mapped[int | None] = mapped_column(Integer)
     total_interviewed: Mapped[int | None] = mapped_column(Integer)
     total_hired: Mapped[int | None] = mapped_column(Integer)
+    hire_checked_at: Mapped[datetime | None] = mapped_column(DateTime, index=True)
+    hire_detected_at: Mapped[datetime | None] = mapped_column(DateTime, index=True)
+    # Outcome label for hire-likelihood training (hired / not_hired)
+    hire_label: Mapped[str | None] = mapped_column(String(16), index=True)
+    hire_labeled_at: Mapped[datetime | None] = mapped_column(DateTime)
     total_shortlisted: Mapped[int | None] = mapped_column(Integer)
     total_messaged: Mapped[int | None] = mapped_column(Integer)
 
@@ -66,6 +71,7 @@ class Job(Base):
     client_total_reviews: Mapped[int | None] = mapped_column(Integer)
     client_feedback_score: Mapped[float | None] = mapped_column(Float)
     client_verification: Mapped[str | None] = mapped_column(String(32))
+    client_member_since: Mapped[datetime | None] = mapped_column(DateTime)
     client_company_org_uid: Mapped[str | None] = mapped_column(String(64))
 
     # Attachments (JSON string of file names)
@@ -78,9 +84,20 @@ class Job(Base):
     scraped_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
     first_seen_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
-    # Manual labels for classifier training (bid / not_bid)
+    # Manual labels for classifier training.
+    #   not_bid = cannot bid, bid = can bid, i_bid = actually submitted a proposal
     bid_label: Mapped[str | None] = mapped_column(String(16), index=True)
     bid_labeled_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+    # What happened after submitting a proposal. Only meaningful when
+    # bid_label == "i_bid"; set to "no_response" the moment a job is marked i_bid.
+    bid_outcome: Mapped[str | None] = mapped_column(String(24), index=True)
+    bid_outcome_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+    # ML predictions (separate from human labels; refreshed on scrape)
+    ml_label: Mapped[str | None] = mapped_column(String(16), index=True)
+    ml_label_at: Mapped[datetime | None] = mapped_column(DateTime)
+    ml_bid_probability: Mapped[float | None] = mapped_column(Float)
 
     keyword_links: Mapped[list["JobKeyword"]] = relationship(back_populates="job", cascade="all, delete-orphan")
 

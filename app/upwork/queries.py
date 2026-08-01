@@ -1,3 +1,16 @@
+JOB_HIRE_STATUS_QUERY = """
+query JobHireStatus($id: ID!) {
+  marketplaceJobPosting(id: $id) {
+    id
+    activityStat {
+      jobActivity {
+        totalHired
+      }
+    }
+  }
+}
+"""
+
 JOB_SEARCH_QUERY = """
 query SearchJobs($filter: MarketplaceJobPostingsSearchFilter) {
   marketplaceJobPostingsSearch(
@@ -56,6 +69,7 @@ query SearchJobs($filter: MarketplaceJobPostingsSearchFilter) {
           totalReviews
           totalFeedback
           verificationStatus
+          memberSinceDateTime
           totalSpent {
             rawValue
             currency
