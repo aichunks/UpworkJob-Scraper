@@ -16,6 +16,8 @@ data/
 *.sqlite-wal
 *.sqlite-shm
 upwork_jobs.db
+models
+Text
 
 # --- Python ---
 __pycache__/

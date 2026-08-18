@@ -45,6 +45,11 @@ def get_active_scrape(db: Session) -> ScrapeRun | None:
     )
 
 
+def _utc_iso(value: datetime) -> str:
+    """Stamp a naive UTC datetime with Z so browsers don't read it as local time."""
+    return value.isoformat(timespec="minutes") + "Z"
+
+
 def check_scrape_cooldown(db: Session, settings: Settings | None = None) -> dict:
     settings = settings or get_settings()
     if not settings.safe_mode:
@@ -60,12 +65,12 @@ def check_scrape_cooldown(db: Session, settings: Settings | None = None) -> dict
         )
         return {
             "allowed": False,
-            "next_allowed_at": next_allowed.isoformat(timespec="minutes"),
+            "next_allowed_at": _utc_iso(next_allowed),
             "hours_remaining": round(
                 max(0.0, (next_allowed - now).total_seconds() / 3600), 2
             ),
             "scrape_in_progress": True,
-            "last_scrape_at": active.started_at.isoformat(timespec="minutes"),
+            "last_scrape_at": _utc_iso(active.started_at),
         }
 
     last = get_last_completed_scrape(db)
@@ -79,16 +84,16 @@ def check_scrape_cooldown(db: Session, settings: Settings | None = None) -> dict
         remaining = (next_allowed - now).total_seconds() / 3600
         return {
             "allowed": False,
-            "next_allowed_at": next_allowed.isoformat(timespec="minutes"),
+            "next_allowed_at": _utc_iso(next_allowed),
             "hours_remaining": round(remaining, 2),
-            "last_scrape_at": last.finished_at.isoformat(timespec="minutes"),
+            "last_scrape_at": _utc_iso(last.finished_at),
         }
 
     return {
         "allowed": True,
         "next_allowed_at": None,
         "hours_remaining": 0,
-        "last_scrape_at": last.finished_at.isoformat(timespec="minutes"),
+        "last_scrape_at": _utc_iso(last.finished_at),
     }
 
 
@@ -99,7 +104,8 @@ def enforce_scrape_cooldown(db: Session, settings: Settings | None = None) -> No
 
     status = check_scrape_cooldown(db, settings)
     if not status["allowed"]:
-        next_at = datetime.fromisoformat(status["next_allowed_at"])
+        # Strip the Z back off so this stays naive UTC like the rest of the code
+        next_at = datetime.fromisoformat(status["next_allowed_at"].rstrip("Z"))
         raise ScrapeCooldownError(next_at)
 
 

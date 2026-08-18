@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import asc, desc, func
@@ -45,7 +45,14 @@ SORTABLE_FIELDS = {
     "location_mandatory": Job.location_mandatory,
     "bid_labeled_at": Job.bid_labeled_at,
     "ml_label_at": Job.ml_label_at,
+    "ml_bid_probability": Job.ml_bid_probability,
+    "profile_match_score": Job.profile_match_score,
 }
+
+# Sort key that groups by publish day (newest day first) and ranks jobs inside
+# each day by ML bid probability, so the best bets for today come before
+# yesterday's best bets.
+DAY_THEN_PROBABILITY_SORT = "day_then_ml_probability"
 
 LABEL_FILTER_PATTERN = (
     "^(unclassified|unclassified_ml_bid|unclassified_ml_not_bid|unclassified_no_ml"
@@ -124,6 +131,14 @@ def list_jobs(
         False,
         description="Apply custom quality exclusion rules (invite-only, budget/location filters)",
     ),
+    days: int | None = Query(
+        None,
+        ge=1,
+        description=(
+            "Only include jobs published within the last N days "
+            "(1 = today). Days are counted from local midnight."
+        ),
+    ),
     budget_filter: bool = Query(False, description="Enable hourly/fixed budget range filters"),
     hourly_min: float | None = Query(None, ge=0, description="Minimum hourly rate ($/hr)"),
     hourly_max: float | None = Query(None, ge=0, description="Maximum hourly rate ($/hr)"),
@@ -152,6 +167,13 @@ def list_jobs(
     if custom_exclude:
         query = apply_custom_exclusions(query)
 
+    if days:
+        # Start of the day N-1 days back, so days=1 means "today only"
+        cutoff = datetime.now().replace(
+            hour=0, minute=0, second=0, microsecond=0
+        ) - timedelta(days=days - 1)
+        query = query.filter(Job.published_at.isnot(None), Job.published_at >= cutoff)
+
     query = apply_budget_filters(
         query,
         enabled=budget_filter,
@@ -164,9 +186,21 @@ def list_jobs(
     total = query.with_entities(func.count(func.distinct(Job.id))).scalar() or 0
     query = query.distinct()
 
-    sort_col = SORTABLE_FIELDS.get(sort_by, Job.published_at)
     order_fn = desc if sort_order == "desc" else asc
-    query = query.order_by(order_fn(sort_col).nulls_last(), desc(Job.id))
+
+    if sort_by == DAY_THEN_PROBABILITY_SORT:
+        # Newest day first, then best ML bid probability inside that day, so the
+        # strongest candidates for today rank above yesterday's strongest.
+        published_day = func.date(Job.published_at)
+        query = query.order_by(
+            order_fn(published_day).nulls_last(),
+            desc(Job.ml_bid_probability).nulls_last(),
+            desc(Job.published_at).nulls_last(),
+            desc(Job.id),
+        )
+    else:
+        sort_col = SORTABLE_FIELDS.get(sort_by, Job.published_at)
+        query = query.order_by(order_fn(sort_col).nulls_last(), desc(Job.id))
 
     jobs = query.offset((page - 1) * page_size).limit(page_size).all()
 
@@ -307,6 +341,59 @@ def scrape_status(db: Session = Depends(get_db)):
     return {**limits, **cooldown}
 
 
+@router.get("/profile-match/status")
+def profile_match_status(db: Session = Depends(get_db)):
+    """Coverage of profile-similarity scores plus the profile's current state."""
+    from app.services.profile_match import PROFILE_PATH
+
+    total = db.query(func.count(Job.id)).scalar() or 0
+    scored = (
+        db.query(func.count(Job.id)).filter(Job.profile_match_score.isnot(None)).scalar() or 0
+    )
+    last_run = db.query(func.max(Job.profile_match_at)).scalar()
+
+    profile_exists = PROFILE_PATH.exists()
+    profile_modified = None
+    if profile_exists:
+        profile_modified = datetime.fromtimestamp(PROFILE_PATH.stat().st_mtime)
+
+    return {
+        "total": total,
+        "scored": scored,
+        "pending": total - scored,
+        "last_run": last_run,
+        "profile_path": PROFILE_PATH.name,
+        "profile_exists": profile_exists,
+        "profile_modified": profile_modified,
+    }
+
+
+@router.post("/profile-match/resync")
+def resync_profile_match(
+    only_missing: bool = Query(
+        False,
+        description="Score only jobs with no score yet, instead of re-scoring everything",
+    ),
+    db: Session = Depends(get_db),
+):
+    """Re-embed the profile and rescore jobs against it.
+
+    The profile is always embedded fresh, so edits to ProfileDescription.md
+    take effect on the next resync.
+    """
+    from app.services.profile_match import compute_profile_match
+
+    try:
+        stats = compute_profile_match(db, only_missing=only_missing)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    return stats
+
+
 @router.post("/ml-classify")
 def trigger_ml_classify(db: Session = Depends(get_db)):
     """Run ML inference on all human-unlabeled jobs."""
@@ -337,6 +424,8 @@ def trigger_scrape(db: Session = Depends(get_db)):
             "ml_model_loaded": getattr(run, "ml_model_loaded", False),
             "ml_classify_error": getattr(run, "ml_classify_error", None),
             "ml_predictions_sample": getattr(run, "ml_predictions_sample", []),
+            "jobs_profile_matched": getattr(run, "jobs_profile_matched", 0),
+            "profile_match_error": getattr(run, "profile_match_error", None),
         }
     except ScrapeCooldownError as exc:
         raise HTTPException(status_code=429, detail=str(exc)) from exc

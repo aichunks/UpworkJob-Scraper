@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Upwork Job Scraper</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=20260717-2" />
+  <link rel="stylesheet" href="/static/css/style.css?v=20260818-4" />
 </head>
 <body>
   <header class="header">
@@ -16,6 +16,8 @@
         <button id="btn-auth" class="btn btn-secondary" type="button">Connect Upwork</button>
         <a href="/api/auth/setup" class="btn btn-secondary" style="text-decoration:none">OAuth setup help</a>
         <a href="/api/auth/manual" class="btn btn-secondary" style="text-decoration:none">Manual token</a>
+        <button id="btn-resync-profile" class="btn btn-secondary" type="button" title="Re-read ProfileDescription.md, re-embed it, and rescore every job">Resync profile</button>
+        <span id="scrape-timer" class="scrape-timer" title="Time since the last completed scrape"></span>
         <button id="btn-scrape" class="btn btn-primary" type="button">Run Scrape</button>
       </div>
     </div>
@@ -23,7 +25,7 @@
 
   <div class="safety-banner">
     <strong>Account-safe mode:</strong> Read-only official Upwork API. No proposals, messages, or browser scraping.
-    Scrapes are rate-limited and capped (max ~40 jobs/keyword, 6h cooldown).
+    Scrapes are rate-limited and capped (max ~40 jobs/keyword, <span id="cooldown-hint">1h</span> cooldown).
   </div>
 
   <main class="container">
@@ -67,6 +69,9 @@
           </select>
           <select id="sort-by">
             <option value="published_at">Published date</option>
+            <option value="day_then_ml_probability">Best bids by day (ML) — newest day first</option>
+            <option value="ml_bid_probability">ML probability only (ignores date)</option>
+            <option value="profile_match_score">Profile match %</option>
             <option value="title">Title</option>
             <option value="total_applicants">Proposals</option>
             <option value="total_invites_sent">Invites</option>
@@ -80,10 +85,15 @@
             <option value="desc">Descending</option>
             <option value="asc">Ascending</option>
           </select>
+          <label id="days-limit-label" title="Only show jobs published in the last N days (1 = today)">
+            <span>Last</span>
+            <input id="days-limit" type="number" min="1" max="365" step="1" placeholder="all" />
+            <span>days</span>
+          </label>
         </div>
 
         <div class="jobs-filters-row">
-          <label id="custom-exclude-label" class="filter-toggle filter-toggle-quality" title="Exclude: invite-only jobs, low IN/PK fixed budgets, location prefs without India (API + description), stale 0% hire clients">
+          <label id="custom-exclude-label" class="filter-toggle filter-toggle-quality" title="Exclude: invite-only jobs, low IN/PK fixed budgets, location prefs without India or Asia, stale 0% hire clients">
             <input id="custom-exclude" type="checkbox" />
             <span>Quality filters</span>
             <span id="custom-exclude-state" class="filter-state-badge">OFF</span>
@@ -123,22 +133,23 @@
           <thead>
             <tr>
               <th data-sort="title">Title</th>
+              <th data-sort="profile_match_score" class="col-profile-match" title="Similarity between this job and your profile">Profile<br />match</th>
               <th data-sort="published_at">Published</th>
-              <th data-sort="total_applicants">Proposals</th>
-              <th data-sort="total_invites_sent">Invites</th>
-              <th data-sort="total_interviewed">Interviews</th>
-              <th data-sort="budget_amount">Budget</th>
+              <th data-sort="total_applicants" class="col-num" title="Proposals submitted">Prop.</th>
+              <th data-sort="total_invites_sent" class="col-num" title="Invites sent by the client">Inv.</th>
+              <th data-sort="total_interviewed" class="col-num" title="Candidates interviewed">Int.</th>
+              <th data-sort="budget_amount" class="col-budget">Budget</th>
               <th>Client</th>
-              <th data-sort="client_feedback_score">Rating</th>
-              <th data-sort="client_total_spent">Spent</th>
-              <th>Location barrier</th>
+              <th data-sort="client_feedback_score" class="col-num" title="Client feedback score">Rate</th>
+              <th data-sort="client_total_spent" class="col-spent">Spent</th>
+              <th class="col-location" title="Client location preference or requirement">Location</th>
               <th>Attachments</th>
               <th>Keywords</th>
               <th>Classify</th>
             </tr>
           </thead>
           <tbody id="jobs-body">
-            <tr><td colspan="13" class="empty">Loading jobs…</td></tr>
+            <tr><td colspan="14" class="empty">Loading jobs…</td></tr>
           </tbody>
         </table>
       </div>
@@ -168,6 +179,6 @@
     </div>
   </div>
 
-  <script src="/static/js/app.js?v=20260729-1"></script>
+  <script src="/static/js/app.js?v=20260818-4"></script>
 </body>
 </html>

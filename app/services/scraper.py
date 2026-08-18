@@ -85,6 +85,7 @@ def _parse_node(node: dict) -> dict:
         "total_applicants": node.get("totalApplicants"),
         "total_proposals": node.get("totalApplicants"),
         "total_invites_sent": activity.get("invitesSent"),
+        "total_unanswered_invites": activity.get("totalUnansweredInvites"),
         "total_interviewed": activity.get("totalInvitedToInterview"),
         "total_hired": activity.get("totalHired"),
         "total_shortlisted": None,
@@ -233,6 +234,16 @@ class JobScraper:
             setattr(run, "ml_classify_error", ml_classify_error)
             setattr(run, "ml_model_loaded", inference.ready)
             setattr(run, "ml_predictions_sample", ml_predictions[:10])
+
+            # Score only the newly scraped jobs against the profile; a full
+            # rescore stays a manual action via the Resync profile button.
+            try:
+                from app.services.profile_match import compute_profile_match
+
+                match_stats = compute_profile_match(self.db, only_missing=True)
+                setattr(run, "jobs_profile_matched", match_stats.get("updated", 0))
+            except Exception as exc:  # profile scoring must never fail a scrape
+                setattr(run, "profile_match_error", str(exc))
         except UpworkRateLimitError as exc:
             run.status = "failed"
             run.error_message = str(exc)

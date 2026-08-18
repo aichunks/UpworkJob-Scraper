@@ -55,6 +55,16 @@ def _migrate_sqlite_columns() -> None:
         alters.append("ALTER TABLE jobs ADD COLUMN hire_label VARCHAR(16)")
     if "hire_labeled_at" not in existing:
         alters.append("ALTER TABLE jobs ADD COLUMN hire_labeled_at DATETIME")
+    if "total_unanswered_invites" not in existing:
+        alters.append("ALTER TABLE jobs ADD COLUMN total_unanswered_invites INTEGER")
+    if "profile_match_score" not in existing:
+        alters.append("ALTER TABLE jobs ADD COLUMN profile_match_score FLOAT")
+    if "profile_match_hash" not in existing:
+        alters.append("ALTER TABLE jobs ADD COLUMN profile_match_hash VARCHAR(32)")
+    if "profile_match_vector" not in existing:
+        alters.append("ALTER TABLE jobs ADD COLUMN profile_match_vector BLOB")
+    if "profile_match_at" not in existing:
+        alters.append("ALTER TABLE jobs ADD COLUMN profile_match_at DATETIME")
     if "bid_outcome" not in existing:
         alters.append("ALTER TABLE jobs ADD COLUMN bid_outcome VARCHAR(24)")
     if "bid_outcome_at" not in existing:

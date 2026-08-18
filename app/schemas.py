@@ -40,7 +40,9 @@ class JobResponse(BaseModel):
     total_applicants: int | None
     total_proposals: int | None
     total_invites_sent: int | None
+    total_unanswered_invites: int | None = None
     total_interviewed: int | None
+    profile_match_score: float | None = None
     total_hired: int | None
     hire_checked_at: datetime | None = None
     hire_detected_at: datetime | None = None

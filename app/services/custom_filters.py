@@ -19,66 +19,93 @@ HOME_COUNTRY = "india"
 LOW_BUDGET_COUNTRIES = ("india", "pakistan")
 CLIENT_MIN_AGE_DAYS = 365
 
-# Regions/countries that typically block India-based freelancers
-NON_INDIA_LOCATION_MARKERS = (
-    "americas",
-    "north america",
-    "latin america",
-    "latam",
-    "europe",
-    "united states",
-    "united kingdom",
-    "u.s.",
-    "u.s.a",
-    "usa",
-    "canada",
-    "australia",
-    "new zealand",
-    "uk only",
-    "us only",
-    "u.s. only",
-    "americas-only",
-    "europe only",
-    "eu only",
+# Asian countries/regions that count as an acceptable location, alongside India.
+# Matched against the preferred_locations field only.
+ASIA_LOCATIONS = (
+    "asia",
+    "afghanistan",
+    "armenia",
+    "azerbaijan",
+    "bahrain",
+    "bangladesh",
+    "bhutan",
+    "brunei",
+    "cambodia",
+    "china",
+    "cyprus",
+    "georgia",
+    "hong kong",
+    "indonesia",
+    "iran",
+    "iraq",
+    "israel",
+    "japan",
+    "jordan",
+    "kazakhstan",
+    "kuwait",
+    "kyrgyzstan",
+    "laos",
+    "lebanon",
+    "macao",
+    "malaysia",
+    "maldives",
+    "mongolia",
+    "myanmar",
+    "nepal",
+    "north korea",
+    "oman",
+    "pakistan",
+    "palestinian territories",
+    "philippines",
+    "qatar",
+    "saudi arabia",
+    "singapore",
+    "south korea",
+    "sri lanka",
+    "syria",
+    "taiwan",
+    "tajikistan",
+    "thailand",
+    "timor",
+    "turkey",
+    "turkmenistan",
+    "united arab emirates",
+    "uzbekistan",
+    "vietnam",
+    "yemen",
 )
-
-# Signals that the description is stating a freelancer location preference
-LOCATION_PREF_SIGNALS = (
-    "location:",
-    "preferred location",
-    "location preference",
-    "preferred qualifications",
-    "must be located",
-    "must be based",
-    "must be in us",
-    "must be in the us",
-    "must be in canada",
-    "only freelancers from",
-    "only open to",
-    "candidates must be",
-    "americas-only",
-    "u.s. only",
-    "us only",
-    "uk only",
-)
-
-
-def _text_contains_any(column, needles: tuple[str, ...]):
-    return or_(*(column.ilike(f"%{needle}%") for needle in needles))
 
 
 def _preferred_field_allows_india():
     return Job.preferred_locations.ilike(f"%{HOME_COUNTRY}%")
 
 
+def _preferred_field_allows_asia():
+    return or_(*(Job.preferred_locations.ilike(f"%{place}%") for place in ASIA_LOCATIONS))
+
+
 def _invite_only_interviewing_condition():
-    """Exclude jobs where interviewing appears invite-only (unanswered invites remain)."""
+    """Exclude jobs where every interview came from an invite.
+
+    Condition: (invites sent - unanswered invites) >= interviewed > 0.
+    The left side is the number of invites the client actually got a response
+    to; when that covers all interviews, every interview came from an invite,
+    so a proposal is unlikely to be read.
+
+    When interviewed > (invites sent - unanswered invites) the client is
+    interviewing people who applied by proposal, which is a good sign — those
+    jobs are kept.
+
+    Requires real unanswered-invite data. It cannot be derived from the other
+    two counts: assuming unanswered = invites - interviewed would force
+    (invites - unanswered) == interviewed and wrongly exclude every job.
+    """
     return and_(
         Job.total_invites_sent.isnot(None),
+        Job.total_unanswered_invites.isnot(None),
         Job.total_interviewed.isnot(None),
-        Job.total_invites_sent > 0,
         Job.total_interviewed > 0,
-        Job.total_invites_sent > Job.total_interviewed,
+        (Job.total_invites_sent - Job.total_unanswered_invites) >= Job.total_interviewed,
     )
 
 
@@ -103,33 +130,22 @@ def _low_fixed_budget_india_pakistan_condition():
 
 
 def preferred_location_without_india_condition():
-    """Exclude jobs that restrict location and do not include India.
+    """Exclude jobs whose stated location excludes India and the rest of Asia.
 
-    Covers:
-    1) API field preferred_locations (e.g. United States, Philippines, Europe)
-    2) Description text (e.g. Location: Americas-only / Europe / U.S. Only)
+    Uses the preferred_locations field only:
+    - No location set -> job passes (nothing to check).
+    - Location set and includes India or any Asian country -> job passes.
+    - Location set and includes neither -> excluded.
 
     Applied only when Quality filters checkbox is on — leave these jobs visible
     for ML labeling when Quality is off.
     """
-    from_api_field = and_(
+    return and_(
         Job.preferred_locations.isnot(None),
         Job.preferred_locations != "",
         not_(_preferred_field_allows_india()),
+        not_(_preferred_field_allows_asia()),
     )
-
-    description = Job.description
-    from_description = and_(
-        description.isnot(None),
-        description != "",
-        # Only treat description as a location barrier when preferred_locations is empty
-        or_(Job.preferred_locations.is_(None), Job.preferred_locations == ""),
-        _text_contains_any(description, LOCATION_PREF_SIGNALS),
-        _text_contains_any(description, NON_INDIA_LOCATION_MARKERS),
-        not_(description.ilike(f"%{HOME_COUNTRY}%")),
-    )
-
-    return or_(from_api_field, from_description)
 
 
 # Alias used by older call sites / tests
@@ -166,7 +182,7 @@ CUSTOM_EXCLUSION_RULES: list[CustomRule] = [
     ),
     (
         "preferred_location_without_india",
-        "Exclude location prefs without India (API + description)",
+        "Exclude location prefs without India or Asia",
         preferred_location_without_india_condition,
     ),
     (

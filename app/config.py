@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     max_pages_per_keyword: int = 2
     request_delay_seconds: float = 3.0
     keyword_delay_seconds: float = 5.0
-    min_hours_between_scrapes: float = 6.0
+    min_hours_between_scrapes: float = 1.0
     stop_on_rate_limit: bool = True
 
     # Hire-status labeling (separate from scrapes; keep API usage tiny)

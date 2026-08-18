@@ -84,7 +84,11 @@ def job_to_record(job: Job | dict[str, Any]) -> dict[str, Any]:
 
     invites = _safe_int(get("total_invites_sent"))
     interviewed = _safe_int(get("total_interviewed"))
-    unanswered_invites = max(0, invites - interviewed)
+    raw_unanswered = get("total_unanswered_invites")
+    if raw_unanswered is None:
+        unanswered_invites = max(0, invites - interviewed)
+    else:
+        unanswered_invites = max(0, _safe_int(raw_unanswered))
 
     title = get("title") or ""
     description = get("description") or ""

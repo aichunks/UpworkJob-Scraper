@@ -1,8 +1,9 @@
 const state = {
   page: 1,
   pageSize: 25,
-  sortBy: "published_at",
+  sortBy: localStorage.getItem("sortBy") || "published_at",
   sortOrder: "desc",
+  daysLimit: localStorage.getItem("daysLimit") || "",
   search: "",
   keyword: "",
   bidLabel: "",
@@ -42,13 +43,49 @@ function showStatus(message, type = "info") {
   }
 }
 
+// The API sends naive UTC timestamps (no Z), which the browser would otherwise
+// read as local time — hours off, and negative ages for recent jobs.
+function parseUtc(iso) {
+  if (!iso) return null;
+  const hasZone = /[Zz]$|[+-]\d{2}:?\d{2}$/.test(iso);
+  const date = new Date(hasZone ? iso : `${iso}Z`);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 function formatDate(iso) {
-  if (!iso) return "—";
-  return new Date(iso).toLocaleDateString(undefined, {
+  const date = parseUtc(iso);
+  if (!date) return "—";
+  return date.toLocaleDateString(undefined, {
     year: "numeric",
     month: "short",
     day: "numeric",
   });
+}
+
+// "3h ago" / "2d ago" — how long since the job was posted.
+function formatAge(iso) {
+  const date = parseUtc(iso);
+  if (!date) return "";
+  const seconds = (Date.now() - date.getTime()) / 1000;
+  if (seconds < 0) return "just now";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days}d ago`;
+  const months = Math.floor(days / 30);
+  return `${months}mo ago`;
+}
+
+// Fresher jobs are worth bidding on sooner, so colour-band the age.
+function jobAgeHtml(iso) {
+  const date = parseUtc(iso);
+  if (!date) return "";
+  const hours = (Date.now() - date.getTime()) / 3600000;
+  const band = hours < 6 ? "fresh" : hours < 24 ? "recent" : hours < 72 ? "aging" : "old";
+  return `<span class="job-age ${band}">${formatAge(iso)}</span>`;
 }
 
 function formatMoney(amount, currency, display) {
@@ -79,9 +116,11 @@ function formatHourlyRate(job) {
   const currency = job.budget_currency || "USD";
   if (min == null && max == null) return null;
 
+  // Print the currency once ("USD 30-45/hr"), not on both ends of the range —
+  // the repeat was making the budget column much wider than it needs to be.
   if (min != null && max != null) {
     if (Number(min) === Number(max)) return `${formatAmount(min, currency)}/hr`;
-    return `${formatAmount(min, currency)}-${formatAmount(max, currency)}/hr`;
+    return `${formatAmount(min, currency)}-${Number(max).toLocaleString()}/hr`;
   }
 
   if (min != null) return `${formatAmount(min, currency)}+/hr`;
@@ -257,7 +296,7 @@ function removeJobFromList(jobId) {
 
   if (!state.jobs.length) {
     $("#jobs-body").innerHTML =
-      '<tr><td colspan="13" class="empty">No jobs match your filters.</td></tr>';
+      '<tr><td colspan="14" class="empty">No jobs match your filters.</td></tr>';
   }
   return idx;
 }
@@ -423,10 +462,27 @@ function humanLabelBadgeHtml(job) {
   return "";
 }
 
+// Keep near-certain scores distinguishable: 99.99% and 99.94% both round to
+// "100%", which makes a probability-ordered list look mis-sorted.
+function formatMlProbability(value) {
+  const pct = value * 100;
+  if (pct >= 99.5 && pct < 100) return `${(Math.floor(pct * 100) / 100).toFixed(2)}%`;
+  return `${Math.round(pct)}%`;
+}
+
+// Cosine similarity between the job text and the profile, 0-100.
+// Banded so the list can be skimmed: strong matches stand out from noise.
+function profileMatchHtml(job) {
+  const score = job.profile_match_score;
+  if (score == null) return '<span class="match-score none" title="Not scored yet — run Resync profile">—</span>';
+  const band = score >= 60 ? "high" : score >= 45 ? "mid" : score >= 30 ? "low" : "poor";
+  return `<span class="match-score ${band}" title="Profile similarity">${score.toFixed(1)}</span>`;
+}
+
 function mlLabelBadgeHtml(job) {
   if (!job.ml_label) return "";
   const prob =
-    job.ml_bid_probability != null ? ` ${Math.round(job.ml_bid_probability * 100)}%` : "";
+    job.ml_bid_probability != null ? ` ${formatMlProbability(job.ml_bid_probability)}` : "";
   if (job.ml_label === "bid") {
     return `<span class="label-badge ml ml-bid">ML: bid${prob}</span>`;
   }
@@ -460,15 +516,22 @@ function locationBarrierHtml(job) {
     return "—";
   }
   const blocks = locationBlocksIndia(job);
+  // Show each country on its own line so the column can stay narrow instead of
+  // stretching to fit a long comma-separated list.
+  const countries = (job.preferred_locations || "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const detail = countries.length
+    ? `<ul class="location-list">${countries
+        .map((c) => `<li>${escapeHtml(c)}</li>`)
+        .join("")}</ul>`
+    : "";
   return `<span class="location-yes ${job.location_mandatory ? "required" : "preferred"}${
     blocks ? " location-blocks-india" : ""
   }">${job.location_mandatory ? "Required" : "Preferred"}${
     blocks ? " (no India)" : ""
-  }</span>${
-    job.preferred_locations
-      ? `<br><small class="location-detail">${escapeHtml(job.preferred_locations)}</small>`
-      : ""
-  }`;
+  }</span>${detail}`;
 }
 
 function updateQualityFilterUi() {
@@ -480,10 +543,25 @@ function updateQualityFilterUi() {
 }
 
 function getUnansweredInvites(job) {
+  if (job.total_unanswered_invites != null) {
+    return Math.max(0, Number(job.total_unanswered_invites));
+  }
   const invites = Number(job.total_invites_sent || 0);
   const interviews = Number(job.total_interviewed || 0);
   if (invites <= 0 || interviews >= invites) return 0;
   return invites - interviews;
+}
+
+// Invite-only: (invites sent - unanswered invites) >= interviewed > 0.
+// interviewed > (invites - unanswered) means the client is interviewing
+// proposal applicants too, which is a good sign — not invite-only.
+// Needs real unanswered data; deriving it would make every job look invite-only.
+function isInviteOnlyInterviewing(job) {
+  const interviews = Number(job.total_interviewed || 0);
+  if (interviews <= 0) return false;
+  if (job.total_unanswered_invites == null || job.total_invites_sent == null) return false;
+  const answered = Number(job.total_invites_sent) - Number(job.total_unanswered_invites);
+  return answered >= interviews;
 }
 
 function signalBadgesHtml(job) {
@@ -495,7 +573,7 @@ function signalBadgesHtml(job) {
   }
 
   if ((job.total_interviewed || 0) > 0) {
-    const inviteOnlyNote = unansweredInvites > 0 ? " (invite-only)" : "";
+    const inviteOnlyNote = isInviteOnlyInterviewing(job) ? " (invite-only)" : "";
     badges.push(
       `<span class="signal-badge interview">Interviews: ${job.total_interviewed}${inviteOnlyNote}</span>`
     );
@@ -547,6 +625,8 @@ async function loadJobs() {
   if (state.keyword) params.set("keyword", state.keyword);
   if (state.bidLabel) params.set("bid_label", state.bidLabel);
   if (state.customExclude) params.set("custom_exclude", "true");
+  const daysLimit = parseOptionalNumber(state.daysLimit);
+  if (daysLimit != null && daysLimit >= 1) params.set("days", String(Math.floor(daysLimit)));
   if (state.budgetFilter) {
     params.set("budget_filter", "true");
     const hourlyMin = parseOptionalNumber(state.hourlyMin);
@@ -560,7 +640,7 @@ async function loadJobs() {
   }
 
   const tbody = $("#jobs-body");
-  tbody.innerHTML = '<tr><td colspan="13" class="empty">Loading…</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="14" class="empty">Loading…</td></tr>';
 
   try {
     const data = await api(`/api/jobs?${params}`);
@@ -570,7 +650,7 @@ async function loadJobs() {
     updatePagination(data);
     updateSortHeaders();
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="13" class="empty">${escapeHtml(err.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="14" class="empty">${escapeHtml(err.message)}</td></tr>`;
   }
 }
 
@@ -579,7 +659,7 @@ function renderJobs() {
   renderJobCount();
 
   if (!state.jobs.length) {
-    tbody.innerHTML = '<tr><td colspan="13" class="empty">No jobs match your filters.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="14" class="empty">No jobs match your filters.</td></tr>';
     return;
   }
 
@@ -587,7 +667,7 @@ function renderJobs() {
     .map((job) => {
       const attachments = parseAttachments(job.attachments);
       const unansweredInvites = getUnansweredInvites(job);
-      const hasInviteOnlyInterviews = (job.total_interviewed || 0) > 0 && unansweredInvites > 0;
+      const hasInviteOnlyInterviews = isInviteOnlyInterviewing(job);
       const hasLocationPreference = Boolean(job.preferred_locations);
       const locBarrier = locationBarrierHtml(job);
 
@@ -597,7 +677,8 @@ function renderJobs() {
 
       return `<tr data-id="${job.id}" class="${rowClass}">
         <td class="job-title">${labelBadgeHtml(job)}${signalBadgesHtml(job)}<span class="job-title-row">${escapeHtml(job.title)}${upworkLinkHtml(job)}</span></td>
-        <td>${formatDate(job.published_at)}</td>
+        <td>${profileMatchHtml(job)}</td>
+        <td>${formatDate(job.published_at)}${jobAgeHtml(job.published_at)}</td>
         <td>${job.total_applicants ?? "—"}</td>
         <td class="${unansweredInvites > 0 ? "metric-alert" : ""}">${job.total_invites_sent ?? "—"}</td>
         <td class="${job.total_interviewed > 0 ? "metric-positive" : unansweredInvites > 0 ? "metric-alert" : ""}">${
@@ -650,7 +731,7 @@ function renderModalClassify(job) {
   const el = $("#modal-classify");
   const mlHint = job.ml_label
     ? `<p class="hint">ML suggests: <strong>${job.ml_label === "bid" ? "bid" : "no bid"}</strong>${
-        job.ml_bid_probability != null ? ` (${Math.round(job.ml_bid_probability * 100)}% bid confidence)` : ""
+        job.ml_bid_probability != null ? ` (${formatMlProbability(job.ml_bid_probability)} bid confidence)` : ""
       }</p>`
     : `<p class="hint">No ML label yet. Run scrape after training a model.</p>`;
   const current = job.bid_label
@@ -685,13 +766,17 @@ function openModal(job) {
   const hourly = formatHourlyRate(job);
   const skills = parseSkills(job.skills);
   $("#modal-meta").innerHTML = [
-    modalMetaChipHtml(`Published: ${formatDate(job.published_at)}`),
+    modalMetaChipHtml(
+      `Published: ${formatDate(job.published_at)}${
+        job.published_at ? ` (${formatAge(job.published_at)})` : ""
+      }`
+    ),
     modalMetaChipHtml(`Proposals: ${job.total_applicants ?? "—"}`),
     skills.length ? modalMetaChipHtml(`Skills: ${skills.length}`) : null,
     modalMetaChipHtml(`Invites: ${job.total_invites_sent ?? "—"}`, unansweredInvites > 0 ? "alert" : ""),
     modalMetaChipHtml(
       `Interviews: ${job.total_interviewed ?? "—"}${
-        job.total_interviewed > 0 && unansweredInvites > 0 ? " (only invite interviewing)" : ""
+        isInviteOnlyInterviewing(job) ? " (only invite interviewing)" : ""
       }`,
       job.total_interviewed > 0 ? "positive" : unansweredInvites > 0 ? "alert" : ""
     ),
@@ -744,19 +829,131 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
+function formatDuration(totalSeconds) {
+  const secs = Math.max(0, Math.floor(totalSeconds));
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  const s = secs % 60;
+  if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m`;
+  if (m > 0) return `${m}m ${String(s).padStart(2, "0")}s`;
+  return `${s}s`;
+}
+
+// Ticks once a second: elapsed time since the last scrape, plus the remaining
+// cooldown while one is active. Timestamps arrive as UTC (…Z).
+function renderScrapeTimer() {
+  const el = $("#scrape-timer");
+  if (!el) return;
+
+  const status = state.scrapeStatus;
+  if (!status || !status.last_scrape_at) {
+    el.textContent = "";
+    el.className = "scrape-timer";
+    return;
+  }
+
+  const last = new Date(status.last_scrape_at);
+  if (Number.isNaN(last.getTime())) {
+    el.textContent = "";
+    return;
+  }
+
+  const now = Date.now();
+  const sinceLast = formatDuration((now - last.getTime()) / 1000);
+
+  if (status.scrape_in_progress) {
+    el.textContent = `scraping… started ${sinceLast} ago`;
+    el.className = "scrape-timer running";
+    return;
+  }
+
+  if (status.next_allowed_at) {
+    const nextAt = new Date(status.next_allowed_at);
+    const remainingMs = nextAt.getTime() - now;
+    if (remainingMs > 0) {
+      el.textContent = `last ${sinceLast} ago · next in ${formatDuration(remainingMs / 1000)}`;
+      el.className = "scrape-timer cooldown";
+      return;
+    }
+    // Cooldown just elapsed — re-enable the button without needing a reload
+    if ($("#btn-scrape").disabled) loadScrapeStatus();
+  }
+
+  el.textContent = `last scrape ${sinceLast} ago`;
+  el.className = "scrape-timer ready";
+}
+
 async function loadScrapeStatus() {
   try {
     state.scrapeStatus = await api("/api/jobs/scrape/status");
     const btn = $("#btn-scrape");
     if (state.scrapeStatus && !state.scrapeStatus.allowed) {
       btn.disabled = true;
-      btn.title = `Cooldown: try again after ${state.scrapeStatus.next_allowed_at}`;
+      const hours = state.scrapeStatus.min_hours_between_scrapes;
+      btn.title = `Cooldown (${hours}h between runs): try again after ${state.scrapeStatus.next_allowed_at}`;
     } else {
       btn.disabled = false;
       btn.title = "Read-only scrape via official Upwork API";
     }
   } catch {
     state.scrapeStatus = null;
+  }
+
+  // Keep the banner's cooldown text in step with the server setting
+  const hint = $("#cooldown-hint");
+  if (hint && state.scrapeStatus && state.scrapeStatus.min_hours_between_scrapes != null) {
+    hint.textContent = `${state.scrapeStatus.min_hours_between_scrapes}h`;
+  }
+
+  renderScrapeTimer();
+}
+
+// Re-embeds ProfileDescription.md and rescores every job against it. The
+// profile is always embedded fresh, so edits to the file take effect here.
+async function resyncProfileMatch() {
+  const btn = $("#btn-resync-profile");
+  let status = null;
+  try {
+    status = await api("/api/jobs/profile-match/status");
+  } catch {
+    /* fall through — the resync call reports the real error */
+  }
+
+  if (status && !status.profile_exists) {
+    showStatus(`Profile file ${status.profile_path} not found.`, "error");
+    return;
+  }
+
+  const total = status ? status.total : 0;
+  const confirmed = window.confirm(
+    "Resync profile match:\n\n" +
+      `• Re-reads and re-embeds ${status ? status.profile_path : "the profile"}\n` +
+      `• Rescores ${total || "all"} job(s) against it\n` +
+      "• Jobs whose text is unchanged reuse their cached embedding\n" +
+      "• This runs on CPU and can take a few minutes\n\n" +
+      "Continue?"
+  );
+  if (!confirmed) return;
+
+  const original = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Resyncing…";
+  showStatus("Re-embedding profile and rescoring jobs — this can take a few minutes…", "info");
+
+  try {
+    const result = await api("/api/jobs/profile-match/resync", { method: "POST" });
+    showStatus(
+      `Profile resynced · ${result.updated} job(s) scored ` +
+        `(${result.encoded} newly embedded, ${result.reused} reused` +
+        `${result.skipped ? `, ${result.skipped} skipped` : ""})`,
+      "success"
+    );
+    await loadJobs();
+  } catch (err) {
+    showStatus(`Profile resync failed: ${err.message}`, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = original;
   }
 }
 
@@ -816,6 +1013,8 @@ function bindEvents() {
   });
 
   $("#btn-scrape").addEventListener("click", runScrape);
+
+  $("#btn-resync-profile").addEventListener("click", resyncProfileMatch);
 
   $("#btn-add-keyword").addEventListener("click", async () => {
     const input = $("#keyword-input");
@@ -909,9 +1108,23 @@ function bindEvents() {
 
   $("#sort-by").addEventListener("change", (e) => {
     state.sortBy = e.target.value;
+    localStorage.setItem("sortBy", state.sortBy);
     state.page = 1;
     loadJobs();
   });
+
+  const daysLimitInput = $("#days-limit");
+  if (daysLimitInput) {
+    daysLimitInput.addEventListener("change", (e) => {
+      const raw = e.target.value.trim();
+      const parsed = parseOptionalNumber(raw);
+      state.daysLimit = parsed != null && parsed >= 1 ? String(Math.floor(parsed)) : "";
+      e.target.value = state.daysLimit;
+      localStorage.setItem("daysLimit", state.daysLimit);
+      state.page = 1;
+      loadJobs();
+    });
+  }
 
   $("#sort-order").addEventListener("change", (e) => {
     state.sortOrder = e.target.value;
@@ -993,10 +1206,20 @@ function syncStateFromControls() {
   if (keyword) state.keyword = keyword.value || "";
 
   const sortBy = $("#sort-by");
-  if (sortBy && sortBy.value) state.sortBy = sortBy.value;
+  if (sortBy) {
+    // Restore the saved sort if the option still exists, else follow the control
+    if (state.sortBy && [...sortBy.options].some((o) => o.value === state.sortBy)) {
+      sortBy.value = state.sortBy;
+    } else if (sortBy.value) {
+      state.sortBy = sortBy.value;
+    }
+  }
 
   const sortOrder = $("#sort-order");
   if (sortOrder && sortOrder.value) state.sortOrder = sortOrder.value;
+
+  const daysLimit = $("#days-limit");
+  if (daysLimit) daysLimit.value = state.daysLimit || "";
 }
 
 async function init() {
@@ -1020,6 +1243,11 @@ async function init() {
     window.history.replaceState({}, "", "/");
     await checkAuth();
   }
+
+  // Tick the "time since last scrape" display locally, and re-check the server
+  // every 60s so a scrape started elsewhere shows up here too.
+  setInterval(renderScrapeTimer, 1000);
+  setInterval(loadScrapeStatus, 60000);
 }
 
 init();

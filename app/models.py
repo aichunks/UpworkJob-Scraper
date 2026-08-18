@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -46,6 +46,7 @@ class Job(Base):
     total_applicants: Mapped[int | None] = mapped_column(Integer)
     total_proposals: Mapped[int | None] = mapped_column(Integer)
     total_invites_sent: Mapped[int | None] = mapped_column(Integer)
+    total_unanswered_invites: Mapped[int | None] = mapped_column(Integer)
     total_interviewed: Mapped[int | None] = mapped_column(Integer)
     total_hired: Mapped[int | None] = mapped_column(Integer)
     hire_checked_at: Mapped[datetime | None] = mapped_column(DateTime, index=True)
@@ -55,6 +56,12 @@ class Job(Base):
     hire_labeled_at: Mapped[datetime | None] = mapped_column(DateTime)
     total_shortlisted: Mapped[int | None] = mapped_column(Integer)
     total_messaged: Mapped[int | None] = mapped_column(Integer)
+
+    # Similarity between this job and the freelancer profile (0-100)
+    profile_match_score: Mapped[float | None] = mapped_column(Float, index=True)
+    profile_match_hash: Mapped[str | None] = mapped_column(String(32))
+    profile_match_vector: Mapped[bytes | None] = mapped_column(LargeBinary)
+    profile_match_at: Mapped[datetime | None] = mapped_column(DateTime)
 
     # Location
     preferred_locations: Mapped[str | None] = mapped_column(Text)

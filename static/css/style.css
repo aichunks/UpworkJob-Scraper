@@ -56,6 +56,9 @@ body {
   display: flex;
   align-items: center;
   gap: 0.75rem;
+  /* Wrap so added buttons stay visible instead of overflowing the header */
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .container {
@@ -235,6 +238,141 @@ body {
 .jobs-filters-dropdowns select {
   flex: 1 1 10rem;
   min-width: 9rem;
+}
+
+#days-limit-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+  font-size: 0.85rem;
+  opacity: 0.85;
+}
+
+#days-limit {
+  width: 4.5rem;
+  min-width: 4.5rem;
+}
+
+.job-age {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.job-age.fresh {
+  color: #4ade80;
+  font-weight: 600;
+}
+
+.job-age.recent {
+  color: #60a5fa;
+}
+
+.job-age.aging {
+  color: var(--text-muted);
+}
+
+.job-age.old {
+  color: #71717a;
+}
+
+.scrape-timer {
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.scrape-timer.cooldown {
+  color: #fbbf24;
+}
+
+.scrape-timer.running {
+  color: var(--accent);
+}
+
+#btn-resync-profile {
+  border-color: var(--accent);
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.col-profile-match {
+  width: 4.5rem;
+  line-height: 1.15;
+}
+
+/* Numeric columns hold 1-3 digits; the header text was setting the width,
+   so abbreviate the labels and pin the columns narrow. */
+.col-num {
+  width: 3.25rem;
+}
+
+.col-budget {
+  width: 7.5rem;
+}
+
+.col-spent {
+  width: 5.5rem;
+}
+
+.col-location {
+  width: 8rem;
+}
+
+/* One country per line keeps the location column from stretching wide */
+.location-list {
+  list-style: none;
+  margin: 0.2rem 0 0;
+  padding: 0;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  line-height: 1.3;
+}
+
+.location-list li {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.match-score {
+  display: inline-block;
+  min-width: 3rem;
+  padding: 0.15rem 0.4rem;
+  border-radius: 0.35rem;
+  text-align: center;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+}
+
+.match-score.high {
+  background: #14532d;
+  color: #bbf7d0;
+}
+
+.match-score.mid {
+  background: #1e3a5f;
+  color: #bfdbfe;
+}
+
+.match-score.low {
+  background: #3f3f46;
+  color: #d4d4d8;
+}
+
+.match-score.poor {
+  background: transparent;
+  color: #71717a;
+}
+
+.match-score.none {
+  background: transparent;
+  color: #52525b;
 }
 
 .jobs-filters-budget {
@@ -499,7 +637,8 @@ tr.row-not-bid {
   border-radius: 999px;
   font-size: 0.76rem;
   font-weight: 600;
-  white-space: nowrap;
+  /* Was nowrap, which forced the budget column wide */
+  white-space: normal;
 }
 
 .budget-highlight.hourly {

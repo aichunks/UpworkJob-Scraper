@@ -5,6 +5,9 @@ query JobHireStatus($id: ID!) {
     activityStat {
       jobActivity {
         totalHired
+        invitesSent
+        totalUnansweredInvites
+        totalInvitedToInterview
       }
     }
   }

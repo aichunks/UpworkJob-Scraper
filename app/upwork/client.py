@@ -105,13 +105,19 @@ class UpworkClient:
         }
         return self.graphql(JOB_SEARCH_QUERY, variables)
 
-    def get_job_hire_count(self, job_id: str) -> int | None:
-        """Fetch only totalHired for a job. Returns None if job is missing/unavailable."""
+    def get_job_activity(self, job_id: str) -> dict | None:
+        """Fetch hire + invite activity counts. None if job is missing/unavailable."""
         data = self.graphql(JOB_HIRE_STATUS_QUERY, {"id": job_id})
         posting = data.get("marketplaceJobPosting")
         if not posting:
             return None
-        activity = ((posting.get("activityStat") or {}).get("jobActivity") or {})
+        return (posting.get("activityStat") or {}).get("jobActivity") or {}
+
+    def get_job_hire_count(self, job_id: str) -> int | None:
+        """Fetch only totalHired for a job. Returns None if job is missing/unavailable."""
+        activity = self.get_job_activity(job_id)
+        if activity is None:
+            return None
         hired = activity.get("totalHired")
         if hired is None:
             return None
